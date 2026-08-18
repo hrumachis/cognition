@@ -1,7 +1,0 @@
-{
-  "backend": "sqlite",
-  "database": "state.sqlite",
-  "schema": 3,
-  "source_commit": "e5eaaaa",
-  "tick": 1621
-}

@@ -52,7 +52,7 @@ class TestEvolution(unittest.TestCase):
         # Early tiny terms should not force a bogus promotion.
         # Version may stay 0; if it moved, the library must be non-empty.
         if state.version != before:
-            self.assertTrue(state.library.active_items())
+            self.assertTrue(state.library.items)
 
     def test_g0_does_not_emit_library_names(self) -> None:
         from core.term import referenced_names
@@ -83,14 +83,15 @@ class TestEvolution(unittest.TestCase):
         for _ in range(200):
             result = cognitive_step(state, limits)
             kinds.update(e.kind for e in result.events)
-            if state.library.active_items():
+            if state.probation or state.library.promoted_items():
                 break
-        self.assertIn("MACRO_ACCEPTED", kinds)
+        self.assertIn("PROBATION_STARTED", kinds)
         self.assertNotIn("DISCOVERY", kinds)
-        first = state.library.active_items()[0]
-        self.assertEqual(first.status, "probation")
-        self.assertEqual(first.future_reuse, 0)
-        self.assertGreaterEqual(first.discovery_occurrences, 4)
+        self.assertTrue(state.probation)
+        first = state.probation[0]
+        self.assertEqual(first.helpful_uses, 0)
+        self.assertGreaterEqual(first.historical_occurrences, 4)
+        self.assertEqual(state.library.get(first.id), None)
 
     def test_g1_use_is_not_discovery(self) -> None:
         from cognition.library import Abstraction
@@ -134,10 +135,8 @@ class TestEvolution(unittest.TestCase):
         for _ in range(80):
             result = cognitive_step(state, limits)
             kinds.update(e.kind for e in result.events)
-        if "MACRO_ACCEPTED" in kinds:
-            self.assertTrue(
-                "RETIRE" in kinds or any(a.status == "probation" for a in state.library.items.values()),
-            )
+        if "PROBATION_STARTED" in kinds:
+            self.assertTrue(state.probation or state.stats.probations_failed > 0)
 
     def test_step_is_deterministic(self) -> None:
         limits = Limits(max_generated_size=7, retire_every=10_000)

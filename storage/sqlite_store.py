@@ -16,6 +16,7 @@ from pathlib import Path
 from cognition.behavior import Behavior
 from cognition.library import Abstraction, Library
 from cognition.predictor import Predictor
+from cognition.probation import ProbationCandidate, extract_legacy_probation
 from cognition.search import Search
 from cognition.state import Archive, ArchiveEntry, CognitiveState, Stats, VersionRecord
 from core.limits import Limits
@@ -24,7 +25,7 @@ from storage.checkpoint import CheckpointStore
 from storage.objects import content_hash
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS abstractions (
     probation_contexts TEXT NOT NULL,
     future_dl_gain REAL NOT NULL,
     next_serial INTEGER,
+    probation_baseline TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (role, name)
 );
 CREATE TABLE IF NOT EXISTS abstraction_parents (
@@ -99,7 +101,14 @@ CREATE TABLE IF NOT EXISTS predictor_meta (
     exact_correct INTEGER NOT NULL,
     class_correct INTEGER NOT NULL,
     unknown INTEGER NOT NULL,
-    capacity INTEGER NOT NULL
+    capacity INTEGER NOT NULL,
+    log_loss_bits REAL NOT NULL DEFAULT 0,
+    baseline_log_loss_bits REAL NOT NULL DEFAULT 0,
+    nll_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS predictor_global (
+    klass TEXT PRIMARY KEY,
+    count INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS predictor_counts (
     spine TEXT NOT NULL,
@@ -126,6 +135,14 @@ CREATE TABLE IF NOT EXISTS library_meta (
     role TEXT PRIMARY KEY,
     next_serial INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS probation (
+    name TEXT PRIMARY KEY,
+    blob TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS predictor_blob (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    blob TEXT NOT NULL
+);
 """
 
 
@@ -140,6 +157,7 @@ class SqliteStateStore:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(_SCHEMA)
+        self._ensure_columns()
         self._term_ids: dict[str, int] = {}
         self._load_term_id_cache()
         self._written_behaviors = self._count("behaviors")
@@ -188,6 +206,9 @@ class SqliteStateStore:
         if prev.items or prev.next_serial != 1:
             state.prev_library = prev
         state.archive = self._load_archive(terms)
+        state.probation = self._load_probation()
+        if not state.probation:
+            state.probation = extract_legacy_probation(state.library)
         if not state.history:
             state.__post_init__()
         self._written_behaviors = len(state.archive.behaviors)
@@ -229,6 +250,7 @@ class SqliteStateStore:
                 "INSERT INTO rejected(hash) VALUES (?)",
                 [(h,) for h in sorted(state.archive.rejected_hashes)],
             )
+            self._write_probation(state.probation)
 
     def intern(self, term: Term | None) -> int | None:
         if term is None:
@@ -337,8 +359,8 @@ class SqliteStateStore:
                     discovery_occurrences,future_reuse,g1_reuse,natural_future_reuse,
                     heldout_reuse,execution_cost,helped,failed,active,status,
                     behavior_class,normal_form_pretty,probation_g0_seen,
-                    probation_contexts,future_dl_gain,next_serial
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    probation_contexts,future_dl_gain,next_serial,probation_baseline
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     role,
@@ -363,6 +385,7 @@ class SqliteStateStore:
                     json.dumps(list(item.probation_contexts)),
                     item.future_dl_gain,
                     None,
+                    json.dumps(list(item.probation_baseline_ids)),
                 ),
             )
             for parent in item.parents:
@@ -375,10 +398,14 @@ class SqliteStateStore:
     def _write_predictor(self, predictor: Predictor) -> None:
         self._conn.execute("DELETE FROM predictor_meta")
         self._conn.execute("DELETE FROM predictor_counts")
+        self._conn.execute("DELETE FROM predictor_global")
         self._conn.execute(
             """
-            INSERT INTO predictor_meta(id,attempts,exact_correct,class_correct,unknown,capacity)
-            VALUES (1,?,?,?,?,?)
+            INSERT INTO predictor_meta(
+                id,attempts,exact_correct,class_correct,unknown,capacity,
+                log_loss_bits,baseline_log_loss_bits,nll_count
+            )
+            VALUES (1,?,?,?,?,?,?,?,?)
             """,
             (
                 predictor.attempts,
@@ -386,6 +413,9 @@ class SqliteStateStore:
                 predictor.class_correct,
                 predictor.unknown,
                 int(getattr(predictor, "capacity", 0) or 0),
+                float(getattr(predictor, "log_loss_bits", 0.0) or 0.0),
+                float(getattr(predictor, "baseline_log_loss_bits", 0.0) or 0.0),
+                int(getattr(predictor, "nll_count", 0) or 0),
             ),
         )
         for spine, counter in predictor.table.items():
@@ -394,6 +424,16 @@ class SqliteStateStore:
                     "INSERT INTO predictor_counts(spine,klass,count) VALUES (?,?,?)",
                     (spine, klass, int(count)),
                 )
+        for klass, count in getattr(predictor, "global_counts", {}).items():
+            self._conn.execute(
+                "INSERT INTO predictor_global(klass,count) VALUES (?,?)",
+                (klass, int(count)),
+            )
+        self._conn.execute("DELETE FROM predictor_blob")
+        self._conn.execute(
+            "INSERT INTO predictor_blob(id, blob) VALUES (1, ?)",
+            (json.dumps(predictor.to_obj(), sort_keys=True),),
+        )
 
     def _upsert_meta(self, state: CognitiveState, limits: Limits | None) -> None:
         pairs = {
@@ -474,7 +514,7 @@ class SqliteStateStore:
                        discovery_occurrences,future_reuse,g1_reuse,natural_future_reuse,
                        heldout_reuse,execution_cost,helped,failed,active,status,
                        behavior_class,normal_form_pretty,probation_g0_seen,
-                       probation_contexts,future_dl_gain,next_serial
+                       probation_contexts,future_dl_gain,next_serial,probation_baseline
                 FROM abstractions WHERE role=?
                 """,
                 (role,),
@@ -518,35 +558,46 @@ class SqliteStateStore:
                     probation_g0_seen=int(row[17]),
                     probation_contexts=tuple(json.loads(row[18] or "[]")),
                     future_dl_gain=float(row[19]),
+                    probation_baseline_ids=tuple(json.loads(row[21] or "[]")),
                 )
             )
         lib.next_serial = next_serial
         return lib
 
     def _load_predictor(self) -> Predictor:
+        blob = self._conn.execute("SELECT blob FROM predictor_blob WHERE id=1").fetchone()
+        if blob:
+            return Predictor.from_obj(json.loads(blob[0]))
         row = self._conn.execute(
-            "SELECT attempts,exact_correct,class_correct,unknown,capacity FROM predictor_meta WHERE id=1"
+            """
+            SELECT attempts,exact_correct,class_correct,unknown,capacity,
+                   log_loss_bits,baseline_log_loss_bits,nll_count
+            FROM predictor_meta WHERE id=1
+            """
         ).fetchone()
         pred = Predictor()
         if not row:
             return pred
-        pred.attempts, pred.exact_correct, pred.class_correct, pred.unknown, pred.capacity = (
-            int(row[0]),
-            int(row[1]),
-            int(row[2]),
-            int(row[3]),
-            int(row[4]),
-        )
+        pred.attempts = int(row[0])
+        pred.exact_correct = int(row[1])
+        pred.class_correct = int(row[2])
+        pred.unknown = int(row[3])
+        pred.capacity = int(row[4])
+        pred.log_loss_bits = float(row[5] or 0.0)
+        pred.baseline_log_loss_bits = float(row[6] or 0.0)
+        pred.nll_count = int(row[7] or 0)
         from collections import Counter
 
         for spine, klass, count in self._conn.execute(
             "SELECT spine,klass,count FROM predictor_counts"
         ):
             pred.table[str(spine)][str(klass)] = int(count)
-        # ensure Counter type
         for key, counter in list(pred.table.items()):
             if not isinstance(counter, Counter):
                 pred.table[key] = Counter(counter)
+        pred.global_counts = Counter()
+        for klass, count in self._conn.execute("SELECT klass,count FROM predictor_global"):
+            pred.global_counts[str(klass)] = int(count)
         return pred
 
     def _load_archive(self, terms: dict[int, Term]) -> Archive:
@@ -601,6 +652,29 @@ class SqliteStateStore:
     def _load_term_id_cache(self) -> None:
         for tid, hsh in self._conn.execute("SELECT id, hash FROM terms"):
             self._term_ids[str(hsh)] = int(tid)
+
+    def _write_probation(self, items: list) -> None:
+        self._conn.execute("DELETE FROM probation")
+        for cand in items:
+            self._conn.execute(
+                "INSERT INTO probation(name, blob) VALUES (?, ?)",
+                (cand.id, json.dumps(cand.to_obj(), sort_keys=True)),
+            )
+
+    def _load_probation(self) -> list:
+        rows = list(self._conn.execute("SELECT blob FROM probation ORDER BY name"))
+        return [ProbationCandidate.from_obj(json.loads(blob)) for (blob,) in rows]
+
+    def _ensure_columns(self) -> None:
+        self._add_column("abstractions", "probation_baseline", "TEXT NOT NULL DEFAULT '[]'")
+        self._add_column("predictor_meta", "log_loss_bits", "REAL NOT NULL DEFAULT 0")
+        self._add_column("predictor_meta", "baseline_log_loss_bits", "REAL NOT NULL DEFAULT 0")
+        self._add_column("predictor_meta", "nll_count", "INTEGER NOT NULL DEFAULT 0")
+
+    def _add_column(self, table: str, name: str, decl: str) -> None:
+        cols = {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+        if name not in cols:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     def _count(self, table: str) -> int:
         return int(self._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])

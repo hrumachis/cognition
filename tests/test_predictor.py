@@ -33,3 +33,38 @@ class TestStructuralPredictor(unittest.TestCase):
         self.assertIsNone(predicted)
         self.assertIsNone(klass)
         self.assertEqual(pred.attempts, 0)
+
+    def test_prequential_log_loss_beats_or_matches_baseline_on_k(self) -> None:
+        pred = Predictor()
+        lib = Library()
+        examples = [
+            (app(K(), S(), K()), S()),
+            (app(S(), S()), app(S(), S())),
+            (app(K(), K(), S()), K()),
+            (app(S(), K()), app(S(), K())),
+            (app(K(), S(), app(S(), S())), S()),
+        ]
+        for applied, outcome in examples:
+            pred.observe(applied, outcome, "NORMAL", 1, lib)
+        self.assertGreater(pred.nll_count, 0)
+        self.assertGreater(pred.baseline_log_loss_bits, 0)
+        self.assertLessEqual(pred.log_loss_bits, pred.baseline_log_loss_bits + 1e-9)
+
+    def test_first_observation_is_scored(self) -> None:
+        pred = Predictor()
+        pred.observe(app(K(), S(), K()), S(), "NORMAL", 1, Library())
+        self.assertEqual(pred.nll_count, 1)
+        self.assertGreaterEqual(pred.log_loss_bits, 0.0)
+
+    def test_coverage_and_layered_baselines(self) -> None:
+        pred = Predictor()
+        lib = Library()
+        t0, c0 = pred.predict(app(K(), S(), K()), lib)
+        pred.observe(app(K(), S(), K()), S(), "NORMAL", 1, lib, predicted=t0, predicted_class=c0)
+        t1, c1 = pred.predict(app(K(), K(), S()), lib)
+        pred.observe(app(K(), K(), S()), K(), "NORMAL", 1, lib, predicted=t1, predicted_class=c1)
+        self.assertEqual(pred.nll_count, 2)
+        self.assertGreater(pred.coverage(), 0.0)
+        self.assertGreaterEqual(pred.head_log_loss_bits, 0.0)
+        self.assertGreaterEqual(pred.arity_log_loss_bits, 0.0)
+        self.assertGreaterEqual(pred.baseline_log_loss_bits, 0.0)

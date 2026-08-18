@@ -31,16 +31,19 @@ class TestAblation(unittest.TestCase):
             frozen=frozen,
         )
         self.assertEqual(report.budget, 25)
-        self.assertEqual(report.arms["g0"].ticks, 25)
-        self.assertGreater(report.arms["g0"].candidates, 0)
+        self.assertEqual(report.matched_budget, report.arms["g0"].candidates)
+        self.assertEqual(report.arms["g0"].candidates, report.arms["g1"].candidates)
+        self.assertEqual(report.arms["g1"].candidates, report.arms["g1_random"].candidates)
+        self.assertEqual(report.arms["g1_random"].candidates, report.arms["g1_shuffled"].candidates)
         self.assertEqual(report.arms["g0"].proposals_evaluated, 0)
         self.assertIn("g1_random", report.arms)
         self.assertIn("g1_shuffled", report.arms)
-        self.assertIn("g1_empty", report.arms)
+        self.assertNotIn("g1_empty", report.arms)
+        self.assertIn("g1_empty", report.sanity)
         self.assertTrue(hasattr(report.arms["g0"], "dl_y_given_l_real"))
-        self.assertTrue(hasattr(report.arms["g0"], "dl_y_given_l_arm"))
-        if report.macros_at_freeze > 0 and frozen.library.promoted_items():
-            self.assertGreaterEqual(report.arms["g1"].candidates, 1)
+        self.assertTrue(hasattr(report.arms["g0"], "nontrivial_per_candidate"))
+        if report.matched_budget > 0:
+            self.assertFalse(report.arms["g0"].exhausted)
 
     def test_parallel_arms_match_serial(self) -> None:
         limits = Limits(

@@ -20,7 +20,7 @@ BASELINE = Path(__file__).resolve().parent / "baseline_fp_80.json"
 
 
 class TestOptimizeEquivalence(unittest.TestCase):
-    def test_fingerprint_matches_pre_optimize_baseline(self) -> None:
+    def test_fingerprint_matches_experimental_baseline(self) -> None:
         self.assertTrue(BASELINE.exists(), "baseline fingerprint missing")
         state = CognitiveState(seed=0)
         state.search.mode = "g0"

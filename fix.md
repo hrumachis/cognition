@@ -1,269 +1,164 @@
-The G1 result is genuinely negative
+I double-checked the current main branch. Codex’s verdict is correct, and I would stop using the current state as an experimental baseline. The engineering is healthy; the remaining problems are now mostly experimental-design problems.
 
-I agree with Codex here.
+I also found a few issues beyond Codex’s list that should go into the same fix pass.
 
-Using the numbers you gave:
+What I confirmed
 
-124
-120
+1. Probation context accounting is wrong. _note_probation_window() takes every computed behavior on the tick, collects all their contexts, then adds those contexts to every probationary macro, regardless of whether that macro compressed or helped that behavior.
+
+So if A0150 never appears in a computation but the system happens to observe contexts S and K, A0150 can receive those contexts. That invalidates the probation_min_contexts=2 test.
+
+2. Probation macros are already part of cognition before passing probation. active_items() explicitly means “probation + promoted,” and lookup(), compress(), alphabet(), dependency logic and transfer logic all treat probation macros as live.
+
+This is actually broader than Codex stated. Probation macros currently influence:
+
+compression
 	​
 
-≈0.968
-
-novel nontrivial computations per reduction step for G0,
-
-versus:
-
-184
-37
+future macro proposals
 	​
 
-≈0.201
-
-for real-macro G1.
-
-That's not a marginal loss.
-
-Under that metric this particular G1 policy is roughly 4.8× less efficient than simply continuing G0.
-
-And:
-
-G1 real = 37
-G1 random = 31
-G1 shuffled = 42
-
-does not show any advantage for the learned definitions.
-
-The source now explicitly warns against overinterpreting this: the report says a G1 loss means this handcrafted G1 schedule lost, not that abstractions can never help.
-
-That framing is exactly right.
-
-I would weaken Codex's phrase “the conclusion is now quite strong” slightly:
-
-It is strong evidence within this particular deterministic benchmark that the current handcrafted G1 policy provides no search advantage.
-
-It is not yet strong evidence about learned abstractions in general.
-
-That's still an excellent negative result.
-
-I found two ablation details I'd still improve
-The compression control uses the real library for every arm
-
-For G1-random and G1-shuffled, the arm searches using its control library, but this line evaluates outcomes using:
-
-dl_y_l = archive_dl(outcomes, frozen.library)
-
-i.e. the real learned library L
-T
+transfer counts
 	​
 
- for every arm.
 
-That is not necessarily wrong. It answers:
+and, because the predictor calls library.compress(), also:
 
-“How compressible are the outcomes produced by each search arm according to the same learned representation?”
-
-That's a perfectly defensible common evaluator.
-
-But I would report two quantities:
-
-DL(Y
-arm
+predictor features
 	​
 
-∣L
-real
+
+before they have passed their future test.
+
+That defeats the point of probation.
+
+3. G1 cache invalidation is genuinely broken. MacroInstantiator.sync() uses:
+
+sig = library.active_names()
+
+but build_schedule() uses only:
+
+library.promoted_items()
+
+Changing a macro from probation to active doesn't change active_names(), so G1 can retain an old schedule that doesn't contain the newly promoted macro.
+
+4. promotions is corrupted by retirement. The normal retirement path does:
+
+state.stats.abstractions_retired += 1
+state.stats.promotions += 1
+
+So yes, that counter cannot currently be interpreted as “successful promotions.”
+
+5. The legacy-state contamination is real. Older serialized macros that have no status field are automatically interpreted as STATUS_ACTIVE on load.
+
+And your history contains clear evidence of the transition. At tick 1370, macros were still immediately followed by a PROMOTE; later, around tick 1570+, new macros enter with status:"probation" and fail future tests.
+
+So the current library mixes:
+
+grandfathered pre-probation macros
+
+with
+
+new probation-tested macros.
+
+That makes the current checkpoint inappropriate for evaluating whether probation works.
+
+6. The probation mechanism really is rejecting things now. The event log confirms, for example, A0152 being retired at tick 1620 with
+
+future_dl_gain=−7,contexts=1.
+
+That is good. Negative selection exists now—it just isn't isolated correctly yet.
+
+7. Runtime state is still tracked. .gitignore ignores only SQLite WAL/SHM sidecars; it does not ignore state.sqlite, manifest.json, or events.jsonl.
+
+And all three are currently present in Git.
+
+8. Predictor reporting is still too weak. The predictor stores only attempts, unknowns, exact hits and class hits; there is no predictive probability, log-loss/codelength, or baseline model.
+
+9. Quotation remains unreachable cognition. G1 generates a quote and an AST encoding, but it never generates U, QH, QT or QC. So Codex is correct: those operations exist in the substrate, but ordinary search can't discover programs that use them.
+
+The ablation is also not actually equal-budget
+
+This is confirmed.
+
+run_arm() says:
+
+for _ in range(budget):
+    ...
+    if exhausted:
+        break
+
+Therefore budget=50 means “up to 50 attempted ticks,” not 50 emitted candidates.
+
+If G1 has only 33 available candidates, you get:
+
+N
+G0
+	​
+
+=50,N
+G1
+	​
+
+=33.
+
+The unit test is even named test_g0_vs_g1_equal_budget, but it never asserts equal candidate counts; it only requires G1 to emit at least one candidate.
+
+So Codex is right to reject the “equal budget” wording.
+
+The negative qualitative result is still useful—G1 looks poor—but the exact comparison should be rerun after fixing the denominator.
+
+Two additional problems I found
+Probation's “20” does not currently have one consistent unit
+
+The limits describe:
+
+probation_window = 20
+
+as a future-test window of computed behaviors.
+
+But _note_probation_window() increments:
+
+probation_g0_seen += 1
+
+once per G0 tick containing any computed behavior.
+
+Then _review_probation() takes:
+
+outcomes = [... individual behaviors ...][:20]
+
+A tick can produce several behavioral probes.
+
+So one quantity means:
+
+20 G0 ticks
+
+while another means:
+
+20 behavior outcomes.
+
+Pick one. Given that the metric is outcome codelength, I recommend:
+
+20 unique future computed behaviors
+	​
+
+
+rather than ticks.
+
+Multiple probation candidates interfere with each other's test
+
+When A0150 is tested, state.library may also contain A0151, A0152, etc. as live probation macros.
+
+The code computes:
+
+DL(Y∣L
+all probation
 	​
 
 )
 
-and
+versus the same library with only A0150 disabled.
 
-DL(Y
-arm
-	​
+That is not an isolated test of A0150.
 
-∣L
-arm
-	​
-
-).
-
-The first tests whether an arm explores regions understood by the real learned language.
-
-The second tests whether each library explains the outcomes generated using itself.
-
-Right now the table does not make that distinction explicit.
-
-Shuffled libraries need care once dependencies deepen
-
-library_shuffled() swaps definitions between macro names and recomputes parent references.
-
-Once macros have deeper dependencies, arbitrary shuffling can potentially create strange dependency graphs, including cycles or invalid semantic relationships.
-
-At depth 2 this is not yet a huge concern, but as hierarchy grows I'd build shuffled controls in a dependency-safe way—for example shuffle only within equal dependency-depth strata or fully expand definitions to primitive SK before shuffling.
-
-The biggest remaining scientific problem is selection
-
-Codex is completely right here.
-
-The committed checkpoint has:
-
-proposals evaluated: 370
-accepted macros:      97
-rejected:              0
-retired:               0
-rollbacks:             0
-
-And look at the acceptance schedule:
-
-...
-900
-910
-920
-930
-940
-950
-960
-970
-980
-990
-1000
-1010
-1020
-1030
-1040
-1050
-
-It's essentially accepting one macro every proposal opportunity whenever compressible structure exists.
-
-That means current macro formation is still primarily:
-
-historical compression⇒accept.
-
-There is very little Darwinian pressure after that.
-
-I would make the next generation probationary
-
-Instead of:
-
-proposal→active macro,
-
-use:
-
-proposal→probationary macro→future test→{
-promote
-retire
-	​
-
-
-For example, after discovering A
-i
-	​
-
-, freeze its definition and evaluate the next W untouched G0 behaviors.
-
-Promote only if something like:
-
-ΔDL
-future
-	​
-
-(A
-i
-	​
-
-)−DL(A
-i
-	​
-
-)>τ
-
-and preferably require reuse in more than one structurally different context.
-
-That would finally give meaning to:
-
-accepted
-rejected
-retired
-
-rather than almost everything progressing monotonically into the library.
-
-I would also change the meaning of DISCOVERY
-
-The current definition is now honest in one sense:
-
-first post-acceptance natural/held-out reuse.
-
-But I still think the word is a little too strong.
-
-G0 generates highly structured neighboring SK expressions. A macro extracted from one portion of that stream recurring later is evidence of transferable compression, but not necessarily of new computation or conceptual structure.
-
-I would use:
-
-MACRO_ACCEPTED
-TRANSFER
-DISCOVERY
-
-with increasingly strict meanings:
-
-MACRO_ACCEPTED
-    historical MDL benefit
-
-
-TRANSFER
-    naturally reused on later untouched G0 data
-
-
-DISCOVERY
-    survives held-out evaluation and produces measurable
-    predictive/computational/search advantage
-
-That gives the project a very useful epistemic hierarchy.
-
-Quotation is still infrastructure, not cognition
-
-Confirmed.
-
-U, QH, QT, and QC have operational reducer rules. Quoted ASTs can now, at the substrate level, be unquoted/decomposed/classified.
-
-But G1 generates things such as:
-
-[definition]
-encode_ast(definition)
-
-and does not generate the operational quote primitives themselves.
-
-G0 remains SK-only.
-
-So those capabilities are currently:
-
-reachable by host code
-
-but not:
-
-reachable by ordinary cognitive discovery.
-
-That's fine for this phase. I would not add them during the current baseline run. Doing so would change the experiment midstream.
-
-One thing I would fix immediately without resetting the run
-
-The Windows Unicode issue is confirmed:
-
-"novel input→output"
-
-is still present in ablation.py.
-
-Change it to:
-
-novel input->output
-
-That is presentation-only and does not alter the experiment.
-
-And if you intentionally want state in Git, keep it tracked, but commit state only at coherent checkpoint boundaries. The current latest commit is even titled “Refactor code structure…” while changing only the three state files, which will make experimental provenance confusing later.
-
-I would name those commits something like:
-
-experiment: snapshot G0 baseline at tick 1100
-
-That will matter a lot when you're comparing experiments months later.
+Each candidate should be evaluated against the promoted library frozen when that candidate was proposed.

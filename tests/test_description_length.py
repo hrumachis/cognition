@@ -5,7 +5,7 @@ import unittest
 from tests.helpers import I_term, K, S, app
 
 from cognition.abstraction import archive_dl, exact_gain, library_dl, propose, total_dl
-from cognition.library import Abstraction, Library
+from cognition.library import STATUS_ACTIVE, Abstraction, Library
 from core.term import term_size
 
 
@@ -34,6 +34,7 @@ class TestDescriptionLength(unittest.TestCase):
                 discovery_tick=1,
                 discovery_context="t",
                 dl_gain=float(gain),
+                status=STATUS_ACTIVE,
             )
         )
         after = total_dl(terms, lib)

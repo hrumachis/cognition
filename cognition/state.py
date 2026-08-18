@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from cognition.behavior import Behavior
 from cognition.library import Library
 from cognition.predictor import Predictor
+from cognition.probation import ProbationCandidate
 from cognition.search import Search
 from core.term import Term, subterms, term_size
 from storage.objects import content_hash
@@ -25,13 +26,26 @@ class Stats:
     unique_results: int = 0
     unique_behaviors: int = 0
     computed_behaviors: int = 0
-    abstractions_accepted: int = 0
-    abstractions_rejected: int = 0
-    abstractions_retired: int = 0
-    total_reduction_steps: int = 0
-    promotions: int = 0
-    rollbacks: int = 0
     proposals_evaluated: int = 0
+    probations_started: int = 0
+    probations_failed: int = 0
+    abstractions_rejected: int = 0
+    macros_promoted: int = 0
+    macros_retired: int = 0
+    total_reduction_steps: int = 0
+    rollbacks: int = 0
+
+    @property
+    def promotions(self) -> int:
+        return self.macros_promoted
+
+    @property
+    def abstractions_accepted(self) -> int:
+        return self.probations_started
+
+    @property
+    def abstractions_retired(self) -> int:
+        return self.macros_retired
     macro_ticks: list[int] = field(default_factory=list)
     discovery_ticks: list[int] = field(default_factory=list)
     last_macro: str = ""
@@ -57,13 +71,17 @@ class Stats:
             "unique_results": self.unique_results,
             "unique_behaviors": self.unique_behaviors,
             "computed_behaviors": self.computed_behaviors,
-            "abstractions_accepted": self.abstractions_accepted,
-            "abstractions_rejected": self.abstractions_rejected,
-            "abstractions_retired": self.abstractions_retired,
-            "total_reduction_steps": self.total_reduction_steps,
-            "promotions": self.promotions,
-            "rollbacks": self.rollbacks,
             "proposals_evaluated": self.proposals_evaluated,
+            "probations_started": self.probations_started,
+            "probations_failed": self.probations_failed,
+            "abstractions_rejected": self.abstractions_rejected,
+            "macros_promoted": self.macros_promoted,
+            "macros_retired": self.macros_retired,
+            "abstractions_accepted": self.probations_started,
+            "abstractions_retired": self.macros_retired,
+            "total_reduction_steps": self.total_reduction_steps,
+            "promotions": self.macros_promoted,
+            "rollbacks": self.rollbacks,
             "macro_ticks": list(self.macro_ticks),
             "discovery_ticks": list(self.discovery_ticks),
             "last_macro": self.last_macro,
@@ -81,13 +99,14 @@ class Stats:
             unique_results=int(obj.get("unique_results", 0)),
             unique_behaviors=int(obj.get("unique_behaviors", 0)),
             computed_behaviors=int(obj.get("computed_behaviors", 0)),
-            abstractions_accepted=int(obj.get("abstractions_accepted", 0)),
-            abstractions_rejected=int(obj.get("abstractions_rejected", 0)),
-            abstractions_retired=int(obj.get("abstractions_retired", 0)),
-            total_reduction_steps=int(obj.get("total_reduction_steps", 0)),
-            promotions=int(obj.get("promotions", 0)),
-            rollbacks=int(obj.get("rollbacks", 0)),
             proposals_evaluated=int(obj.get("proposals_evaluated", 0)),
+            probations_started=int(obj.get("probations_started", obj.get("abstractions_accepted", 0))),
+            probations_failed=int(obj.get("probations_failed", 0)),
+            abstractions_rejected=int(obj.get("abstractions_rejected", 0)),
+            macros_promoted=int(obj.get("macros_promoted", obj.get("promotions", 0))),
+            macros_retired=int(obj.get("macros_retired", obj.get("abstractions_retired", 0))),
+            total_reduction_steps=int(obj.get("total_reduction_steps", 0)),
+            rollbacks=int(obj.get("rollbacks", 0)),
             macro_ticks=[int(x) for x in obj.get("macro_ticks", [])],
             discovery_ticks=[int(x) for x in obj.get("discovery_ticks", [])],
             last_macro=str(obj.get("last_macro", "")),
@@ -333,6 +352,7 @@ class CognitiveState:
     seed: int = 0
     schema_version: int = 2
     library: Library = field(default_factory=Library)
+    probation: list[ProbationCandidate] = field(default_factory=list)
     predictor: Predictor = field(default_factory=Predictor)
     search: Search = field(default_factory=Search)
     archive: Archive = field(default_factory=Archive)

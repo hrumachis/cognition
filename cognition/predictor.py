@@ -13,6 +13,7 @@ counted from observed outcomes.
 
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
 
 from cognition.behavior import classify_outcome, peel_spine
@@ -23,10 +24,18 @@ from core.term import Atom, Term
 class Predictor:
     def __init__(self) -> None:
         self.table: dict[str, Counter[str]] = defaultdict(Counter)
+        self.head_table: dict[str, Counter[str]] = defaultdict(Counter)
+        self.arity_table: dict[str, Counter[str]] = defaultdict(Counter)
+        self.global_counts: Counter[str] = Counter()
         self.attempts = 0
         self.exact_correct = 0
         self.class_correct = 0
         self.unknown = 0
+        self.log_loss_bits = 0.0
+        self.baseline_log_loss_bits = 0.0
+        self.head_log_loss_bits = 0.0
+        self.arity_log_loss_bits = 0.0
+        self.nll_count = 0
 
     @property
     def correct(self) -> int:
@@ -61,8 +70,24 @@ class Predictor:
         predicted_class: str | None = None,
     ) -> str:
         actual_class = classify_outcome(applied, outcome, status, steps)
-        key = self.spine_key(applied, library)
+        compressed = library.compress(applied) if library is not None else applied
+        head, args = peel_spine(compressed)
+        key = f"{head}:{len(args)}"
+        arity_key = str(len(args))
+        vocab = set(self.global_counts) | {actual_class}
+        p_spine = _smoothed_prob(self.table.get(key, Counter()), actual_class, vocab)
+        p_head = _smoothed_prob(self.head_table.get(head, Counter()), actual_class, vocab)
+        p_arity = _smoothed_prob(self.arity_table.get(arity_key, Counter()), actual_class, vocab)
+        p_maj = _smoothed_prob(self.global_counts, actual_class, vocab)
+        self.log_loss_bits += -math.log2(p_spine)
+        self.head_log_loss_bits += -math.log2(p_head)
+        self.arity_log_loss_bits += -math.log2(p_arity)
+        self.baseline_log_loss_bits += -math.log2(p_maj)
+        self.nll_count += 1
         self.table[key][actual_class] += 1
+        self.head_table[head][actual_class] += 1
+        self.arity_table[arity_key][actual_class] += 1
+        self.global_counts[actual_class] += 1
 
         if predicted_class is None:
             return "new"
@@ -88,6 +113,26 @@ class Predictor:
             return 0.0
         return self.class_correct / self.attempts
 
+    def bits_per_obs(self) -> float:
+        if self.nll_count == 0:
+            return 0.0
+        return self.log_loss_bits / self.nll_count
+
+    def baseline_bits_per_obs(self) -> float:
+        if self.nll_count == 0:
+            return 0.0
+        return self.baseline_log_loss_bits / self.nll_count
+
+    def bits_ratio(self) -> float:
+        if self.log_loss_bits <= 0:
+            return 1.0
+        return self.baseline_log_loss_bits / self.log_loss_bits
+
+    def coverage(self) -> float:
+        if self.nll_count == 0:
+            return 0.0
+        return self.attempts / self.nll_count
+
     def to_obj(self) -> dict:
         return {
             "kind": "spine",
@@ -95,7 +140,15 @@ class Predictor:
             "exact_correct": self.exact_correct,
             "class_correct": self.class_correct,
             "unknown": self.unknown,
+            "log_loss_bits": self.log_loss_bits,
+            "baseline_log_loss_bits": self.baseline_log_loss_bits,
+            "head_log_loss_bits": self.head_log_loss_bits,
+            "arity_log_loss_bits": self.arity_log_loss_bits,
+            "nll_count": self.nll_count,
+            "global_counts": dict(self.global_counts),
             "table": {key: dict(counter) for key, counter in self.table.items()},
+            "head_table": {key: dict(counter) for key, counter in self.head_table.items()},
+            "arity_table": {key: dict(counter) for key, counter in self.arity_table.items()},
         }
 
     @classmethod
@@ -105,10 +158,29 @@ class Predictor:
         pred.exact_correct = int(obj.get("exact_correct", obj.get("correct", 0)))
         pred.class_correct = int(obj.get("class_correct", 0))
         pred.unknown = int(obj.get("unknown", 0))
+        pred.log_loss_bits = float(obj.get("log_loss_bits", 0.0))
+        pred.baseline_log_loss_bits = float(obj.get("baseline_log_loss_bits", 0.0))
+        pred.head_log_loss_bits = float(obj.get("head_log_loss_bits", 0.0))
+        pred.arity_log_loss_bits = float(obj.get("arity_log_loss_bits", 0.0))
+        pred.nll_count = int(obj.get("nll_count", 0))
+        pred.global_counts = Counter(
+            {str(k): int(v) for k, v in obj.get("global_counts", {}).items()}
+        )
         if obj.get("kind") == "spine" or "table" in obj:
             for key, counts in obj.get("table", {}).items():
                 pred.table[str(key)] = Counter({str(k): int(v) for k, v in counts.items()})
+        for key, counts in obj.get("head_table", {}).items():
+            pred.head_table[str(key)] = Counter({str(k): int(v) for k, v in counts.items()})
+        for key, counts in obj.get("arity_table", {}).items():
+            pred.arity_table[str(key)] = Counter({str(k): int(v) for k, v in counts.items()})
         return pred
+
+
+def _smoothed_prob(counts: Counter[str], klass: str, vocab: set[str], alpha: float = 1.0) -> float:
+    labels = set(vocab) | set(counts) | {klass}
+    n = sum(counts.values())
+    k = max(len(labels), 1)
+    return (counts.get(klass, 0) + alpha) / (n + alpha * k)
 
 
 def _term_from_class(klass: str, args: list[Term], applied: Term) -> Term | None:

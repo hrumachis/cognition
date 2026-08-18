@@ -35,12 +35,13 @@ class Abstraction:
     helped: int = 0
     failed: int = 0
     active: bool = True
-    status: str = STATUS_PROBATION
+    status: str = STATUS_ACTIVE
     behavior_class: str = "unknown"
     normal_form_pretty: str = ""
     probation_g0_seen: int = 0
     probation_contexts: tuple[str, ...] = ()
     future_dl_gain: float = 0.0
+    probation_baseline_ids: tuple[str, ...] = ()
 
     @property
     def definition_size(self) -> int:
@@ -88,6 +89,7 @@ class Abstraction:
             "probation_g0_seen": self.probation_g0_seen,
             "probation_contexts": list(self.probation_contexts),
             "future_dl_gain": self.future_dl_gain,
+            "probation_baseline_ids": list(self.probation_baseline_ids),
         }
 
     @classmethod
@@ -119,13 +121,18 @@ class Abstraction:
             probation_g0_seen=int(obj.get("probation_g0_seen", 0)),
             probation_contexts=tuple(obj.get("probation_contexts", ())),
             future_dl_gain=float(obj.get("future_dl_gain", 0.0)),
+            probation_baseline_ids=tuple(obj.get("probation_baseline_ids", ())),
         )
 
 
 def _status_from_obj(obj: dict) -> str:
     if "status" in obj:
         return str(obj["status"])
-    return STATUS_ACTIVE if obj.get("active", True) else STATUS_RETIRED
+    # Pre-probation checkpoints never ran a future test. Do not
+    # grandfather those names into the live language.
+    if obj.get("active") is False:
+        return STATUS_RETIRED
+    return STATUS_PROBATION
 
 
 @dataclass
@@ -148,16 +155,20 @@ class Library:
 
     def lookup(self, name: str) -> Term | None:
         item = self.items.get(name)
-        if item is None or not item.is_live:
+        if item is None or not item.is_promoted:
             return None
         return item.definition
 
     def get(self, name: str) -> Abstraction | None:
         return self.items.get(name)
 
-    def active_items(self) -> list[Abstraction]:
-        """Live macros (probation + promoted). Used for compression/lookup."""
+    def live_items(self) -> list[Abstraction]:
+        """Not retired. The library itself holds promoted (and retired) names only."""
         return [a for a in self.items.values() if a.is_live]
+
+    def active_items(self) -> list[Abstraction]:
+        """Promoted language only. Compression, lookup, G1, DL(Y|L)."""
+        return [a for a in self.items.values() if a.is_promoted]
 
     def promoted_items(self) -> list[Abstraction]:
         """Survived the future test. G1 may instantiate only these."""
@@ -169,8 +180,69 @@ class Library:
     def active_names(self) -> tuple[str, ...]:
         return tuple(a.id for a in self.active_items())
 
+    def promoted_names(self) -> tuple[str, ...]:
+        return tuple(a.id for a in self.promoted_items())
+
     def alphabet(self) -> tuple[str, ...]:
         return ("S", "K") + self.active_names()
+
+    def language_view(
+        self,
+        names: tuple[str, ...] | None = None,
+        extra: Abstraction | None = None,
+    ) -> "Library":
+        """Promoted-only copy, optionally restricted to `names`.
+
+        `extra` is forced into the language so a probation candidate can
+        be scored in isolation against a frozen promoted baseline.
+        """
+        view = Library()
+        if names is None:
+            source = self.promoted_items()
+        else:
+            source = [item for name in names if (item := self.items.get(name)) is not None]
+        for item in source:
+            view.add(
+                replace(
+                    item,
+                    status=STATUS_ACTIVE,
+                    active=True,
+                    parents=tuple(item.parents),
+                )
+            )
+        if extra is not None and extra.id not in view.items:
+            view.add(
+                replace(
+                    extra,
+                    status=STATUS_ACTIVE,
+                    active=True,
+                    parents=tuple(extra.parents),
+                )
+            )
+        return view
+
+    def promote(self, name: str) -> bool:
+        """Mark an already-installed name active. Prefer install() for new names."""
+        item = self.items.get(name)
+        if item is None or item.status == STATUS_RETIRED:
+            return False
+        if item.status == STATUS_ACTIVE:
+            return True
+        item.status = STATUS_ACTIVE
+        item.active = True
+        self._invalidate_compress()
+        return True
+
+    def install(self, abstr: Abstraction) -> None:
+        """Add a name to the real language. Invalidates compression."""
+        self.add(
+            replace(
+                abstr,
+                status=STATUS_ACTIVE,
+                active=True,
+                parents=tuple(abstr.parents),
+            )
+        )
 
     def allocate_id(self) -> str:
         name = f"A{self.next_serial:04d}"
@@ -193,7 +265,7 @@ class Library:
     def active_dependents(self, name: str) -> list[str]:
         return [
             a.id
-            for a in self.active_items()
+            for a in self.live_items()
             if a.id != name and name in self.ancestors(a.id)
         ]
 
@@ -213,13 +285,7 @@ class Library:
         return True
 
     def activate(self, name: str) -> bool:
-        item = self.items.get(name)
-        if item is None or item.active:
-            return False
-        item.active = True
-        item.status = STATUS_ACTIVE
-        self._invalidate_compress()
-        return True
+        return self.promote(name)
 
     def parents_of(self, term: Term) -> tuple[str, ...]:
         return referenced_names(term)
@@ -289,7 +355,7 @@ class Library:
             if name in already:
                 continue
             item = self.items.get(name)
-            if item is None or not item.is_live:
+            if item is None or not item.is_promoted:
                 continue
             if tick <= item.discovery_tick:
                 continue

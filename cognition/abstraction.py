@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from cognition.library import Abstraction, Library
+from cognition.library import STATUS_ACTIVE, Abstraction, Library
 from core.limits import BIND_COST, MIN_ABSTRACTION_SIZE, MIN_DL_GAIN, MIN_OCCURRENCES
 from core.term import Apply, Quote, Term, pretty, subterms, term_size
 from storage.objects import content_hash
@@ -89,7 +89,7 @@ def propose(
     if subterm_counts is None or subterm_terms is None:
         subterm_counts, subterm_terms = compressed_subterm_stats(archive_terms, library)
 
-    defined = {content_hash(a.definition) for a in library.active_items()}
+    defined = {content_hash(a.definition) for a in library.items.values()}
 
     ranked: list[Proposal] = []
     for h, count in subterm_counts.items():
@@ -197,6 +197,7 @@ def exact_gain(
             discovery_tick=0,
             discovery_context="trial",
             dl_gain=0.0,
+            status=STATUS_ACTIVE,
         )
     )
     old_part = 0
@@ -227,6 +228,7 @@ def exact_gain_full(
             discovery_tick=0,
             discovery_context="trial",
             dl_gain=0.0,
+            status=STATUS_ACTIVE,
         )
     )
     return old_dl - total_dl(archive_terms, trial)

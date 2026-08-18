@@ -3,15 +3,17 @@
 G1 may use abstractions. It does not dump every Axxxx into G0's
 size-ordered alphabet — that produced the wrapper tower.
 
-Schedule per active macro A, in discovery order:
+Schedule per promoted macro A, in discovery order:
   A
   A S, A K
   A S K, A K S
   A S K S
   S A, K A
-  A B          (B an older active macro only)
+  A B          (B an older promoted macro only)
   [definition] (quoted syntax)
   encode_ast(definition)
+  U [definition]
+  QH / QT / QC of the encoding
 
 This is a host generator that competes with G0 under an equal budget.
 It is not a learned search procedure.
@@ -23,13 +25,17 @@ from cognition.behavior import apply_args
 from cognition.library import Library
 from core.generator import pretty_key
 from core.quote import encode_ast, quote
-from core.term import Atom, Reference, Term
+from core.term import Apply, Atom, Reference, Term
 
 
 G1 = "G1"
 
 _S = Atom("S")
 _K = Atom("K")
+_U = Atom("U")
+_QH = Atom("QH")
+_QT = Atom("QT")
+_QC = Atom("QC")
 
 
 class MacroInstantiator:
@@ -39,7 +45,7 @@ class MacroInstantiator:
         self._lib_sig: tuple[str, ...] = ()
 
     def sync(self, library: Library) -> None:
-        sig = library.active_names()
+        sig = library.promoted_names()
         if sig == self._lib_sig and self._schedule:
             return
         self._schedule = build_schedule(library)
@@ -97,7 +103,17 @@ def build_schedule(library: Library) -> list[Term]:
         add(apply_args(_K, (a,)))
         for prev in older:
             add(apply_args(a, (prev,)))
-        add(quote(item.definition))
-        add(encode_ast(item.definition))
+        quoted = quote(item.definition)
+        encoded = encode_ast(item.definition)
+        add(quoted)
+        add(encoded)
+        add(Apply(_U, quoted))
+        add(Apply(_QH, encoded))
+        add(Apply(_QT, encoded))
+        add(Apply(_QC, encoded))
         older.append(a)
     return schedule
+
+
+def available_count(library: Library, seen: set[str]) -> int:
+    return sum(1 for term in build_schedule(library) if pretty_key(term) not in seen)

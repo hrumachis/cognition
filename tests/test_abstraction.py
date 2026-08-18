@@ -4,7 +4,7 @@ import unittest
 
 from tests.helpers import I_term, K, S, app
 
-from cognition.library import Abstraction, Library
+from cognition.library import STATUS_ACTIVE, Abstraction, Library
 from cognition.state import CognitiveState
 from core.term import Reference, pretty
 
@@ -21,6 +21,7 @@ class TestAbstraction(unittest.TestCase):
                 discovery_tick=1,
                 discovery_context="test",
                 dl_gain=4.0,
+                status=STATUS_ACTIVE,
             )
         )
         self.assertEqual(lib.lookup(name), I_term())
@@ -37,6 +38,7 @@ class TestAbstraction(unittest.TestCase):
                 discovery_tick=1,
                 discovery_context="test",
                 dl_gain=2.0,
+                status=STATUS_ACTIVE,
             )
         )
         compressed = lib.compress(I_term())
@@ -56,6 +58,7 @@ class TestAbstraction(unittest.TestCase):
                 dl_gain=2.0,
                 discovery_occurrences=5,
                 future_reuse=0,
+                status=STATUS_ACTIVE,
             )
         )
         compressed = lib.compress(I_term())
@@ -83,6 +86,7 @@ class TestAbstraction(unittest.TestCase):
                 discovery_tick=1,
                 discovery_context="test",
                 dl_gain=2.0,
+                status=STATUS_ACTIVE,
             )
         )
         compressed = lib.compress(I_term())

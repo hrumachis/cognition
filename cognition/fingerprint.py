@@ -56,10 +56,24 @@ def fingerprint(state: CognitiveState) -> dict:
         )
     pred = state.predictor
     table = {k: dict(v) for k, v in sorted(pred.table.items())}
+    probation = []
+    for cand in sorted(state.probation, key=lambda c: c.id):
+        probation.append(
+            {
+                "id": cand.id,
+                "definition": pretty(cand.definition),
+                "proposal_tick": cand.proposal_tick,
+                "behaviors_seen": cand.behaviors_seen,
+                "future_dl_saving": cand.future_dl_saving,
+                "helpful_uses": cand.helpful_uses,
+                "contexts": list(cand.helpful_contexts),
+            }
+        )
     return {
         "tick": state.tick,
         "version": state.version,
         "macros": macros,
+        "probation": probation,
         "entries": entries,
         "behaviors": behaviors,
         "predictor": {
@@ -67,6 +81,12 @@ def fingerprint(state: CognitiveState) -> dict:
             "exact_correct": pred.exact_correct,
             "class_correct": pred.class_correct,
             "unknown": pred.unknown,
+            "log_loss_bits": round(pred.log_loss_bits, 8),
+            "baseline_log_loss_bits": round(pred.baseline_log_loss_bits, 8),
+            "head_log_loss_bits": round(pred.head_log_loss_bits, 8),
+            "arity_log_loss_bits": round(pred.arity_log_loss_bits, 8),
+            "nll_count": pred.nll_count,
+            "coverage": round(pred.coverage(), 8),
             "table": table,
         },
         "search": {
@@ -79,10 +99,11 @@ def fingerprint(state: CognitiveState) -> dict:
         "stats": {
             "terms_executed": state.stats.terms_executed,
             "total_reduction_steps": state.stats.total_reduction_steps,
-            "abstractions_accepted": state.stats.abstractions_accepted,
+            "probations_started": state.stats.probations_started,
+            "probations_failed": state.stats.probations_failed,
             "abstractions_rejected": state.stats.abstractions_rejected,
-            "abstractions_retired": state.stats.abstractions_retired,
-            "promotions": state.stats.promotions,
+            "macros_promoted": state.stats.macros_promoted,
+            "macros_retired": state.stats.macros_retired,
             "macro_ticks": list(state.stats.macro_ticks),
             "discovery_ticks": list(state.stats.discovery_ticks),
         },

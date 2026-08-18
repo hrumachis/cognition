@@ -5,7 +5,7 @@ import unittest
 from tests.helpers import I_term, S
 
 from cognition.g1 import MacroInstantiator, build_schedule
-from cognition.library import STATUS_ACTIVE, Abstraction, Library
+from cognition.library import STATUS_ACTIVE, STATUS_PROBATION, Abstraction, Library
 from cognition.search import Search
 from core.term import Quote, Reference, pretty, referenced_names
 
@@ -72,3 +72,33 @@ class TestG1(unittest.TestCase):
             if pretty(t).startswith("S A") and pretty(t).count("A") > 1
         ]
         self.assertEqual(long_s_towers, [])
+
+    def test_schedule_includes_quote_operators(self) -> None:
+        lib = self._library()
+        schedule = build_schedule(lib)
+        texts = [pretty(t) for t in schedule]
+        self.assertTrue(any(t.startswith("U ") for t in texts))
+        self.assertTrue(any(t.startswith("QH ") for t in texts))
+        self.assertTrue(any(t.startswith("QT ") for t in texts))
+        self.assertTrue(any(t.startswith("QC ") for t in texts))
+
+    def test_sync_rebuilds_when_probation_is_promoted(self) -> None:
+        lib = Library()
+        lib.add(
+            Abstraction(
+                id="A0001",
+                definition=I_term(),
+                parents=(),
+                discovery_tick=1,
+                discovery_context="t",
+                dl_gain=4.0,
+                status=STATUS_PROBATION,
+            )
+        )
+        inst = MacroInstantiator()
+        inst.sync(lib)
+        self.assertEqual(inst._schedule, [])
+        lib.promote("A0001")
+        inst.sync(lib)
+        self.assertTrue(inst._schedule)
+        self.assertIn("A0001", [pretty(t) for t in inst._schedule])

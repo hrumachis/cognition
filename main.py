@@ -75,7 +75,10 @@ def print_status(state: CognitiveState) -> None:
         f"G0 size={state.search.g0.size} idx={state.search.g0.index} "
         f"emitted G0={state.search.g0_emitted} G1={state.search.g1_emitted}"
     )
-    print(f"abstractions: {payload['abstractions']} (active {payload['active']})")
+    print(
+        f"abstractions: {payload['abstractions']} "
+        f"(promoted {payload['active']}, probation {payload.get('probation', 0)})"
+    )
     print(f"max abstraction depth: {payload['max_depth']}")
     print(f"archive unique: {len(state.archive)}")
     print(f"behaviors: {payload['behaviors']} computed={payload['computed']}")
@@ -84,29 +87,46 @@ def print_status(state: CognitiveState) -> None:
     print(f"diagnostic DL(X,Y)+DL(L): {payload['encoded_size']} / {payload['archive_raw_size']} ({payload['diagnostic_compression']:.2f}x)")
     print(f"terms executed: {stats.terms_executed}")
     print(f"average reduction steps: {avg_steps:.2f}")
-    print(f"macros accepted: {stats.abstractions_accepted}")
+    print(f"probations started: {stats.probations_started}")
+    print(f"probations failed: {stats.probations_failed}")
     print(f"discoveries (subsequent utility) / 10k: {stats.discoveries_per(10_000):.3f}")
     print(
         f"predictor: exact {state.predictor.exact_correct}/{state.predictor.attempts} "
         f"({state.predictor.score():.3f}) "
         f"class {state.predictor.class_correct}/{state.predictor.attempts} "
-        f"({state.predictor.class_score():.3f})"
+        f"({state.predictor.class_score():.3f}) "
+        f"coverage {state.predictor.coverage():.3f}"
     )
-    print(f"rejected abstractions: {stats.abstractions_rejected}")
-    print(f"retired abstractions: {stats.abstractions_retired}")
-    print(f"promotions: {stats.promotions}")
+    if state.predictor.nll_count:
+        print(
+            f"predictor bits/obs: spine {state.predictor.bits_per_obs():.3f}  "
+            f"head {state.predictor.head_log_loss_bits / state.predictor.nll_count:.3f}  "
+            f"arity {state.predictor.arity_log_loss_bits / state.predictor.nll_count:.3f}  "
+            f"majority {state.predictor.baseline_bits_per_obs():.3f}  "
+            f"({state.predictor.bits_ratio():.2f}x vs majority)"
+        )
+    print(f"historical rejects: {stats.abstractions_rejected}")
+    print(f"macros retired: {stats.macros_retired}")
+    print(f"macros promoted: {stats.macros_promoted}")
     print(f"rollbacks: {stats.rollbacks}")
     if stats.last_macro:
         print(f"last macro: {stats.last_macro} at tick {stats.last_macro_tick}")
     if stats.last_discovery:
         print(f"last discovery: {stats.last_discovery} at tick {stats.last_discovery_tick}")
-    for item in state.library.active_items():
+    for item in state.library.live_items():
         print(
             f"  {item.id} [{item.status}] := {item.definition_size} nodes "
             f"gain={item.dl_gain:.1f} hist={item.discovery_occurrences} "
             f"g1={item.g1_reuse} natural={item.natural_future_reuse} "
             f"heldout={item.heldout_reuse} class={item.behavior_class} "
             f"depth={state.library.depth_of(item.id)}"
+        )
+    for cand in state.probation:
+        print(
+            f"  {cand.id} [shadow] := {cand.definition_size} nodes "
+            f"hist={cand.historical_occurrences} seen={cand.behaviors_seen} "
+            f"G={cand.score:.1f} uses={cand.helpful_uses} "
+            f"ctx={len(cand.helpful_contexts)} class={cand.behavior_class}"
         )
 
 
@@ -128,11 +148,23 @@ def render_events(
             print(f"[tick {_fmt_tick(tick)}] generator exhausted ({display.get('generator')})")
         return
 
-    highlighted = kinds & {"MACRO_ACCEPTED", "TRANSFER", "DISCOVERY", "LIBRARY", "META", "RETIRE", "PROMOTE"}
+    highlighted = kinds & {
+        "MACRO_ACCEPTED",
+        "PROBATION_STARTED",
+        "TRANSFER",
+        "DISCOVERY",
+        "LIBRARY",
+        "META",
+        "RETIRE",
+        "PROMOTE",
+        "REJECT",
+    }
     early = tick <= 3
     if verbose or early or highlighted:
-        if "MACRO_ACCEPTED" in kinds:
+        if "MACRO_ACCEPTED" in kinds or "PROBATION_STARTED" in kinds:
             _print_macro(events, tick)
+        if "REJECT" in kinds:
+            _print_reject(events, tick)
         if "TRANSFER" in kinds:
             _print_transfer(events, tick)
         if "DISCOVERY" in kinds:
@@ -171,18 +203,31 @@ def render_events(
 
 def _print_macro(events: list[StepEvent], tick: int) -> None:
     for ev in events:
-        if ev.kind != "MACRO_ACCEPTED":
+        if ev.kind not in {"MACRO_ACCEPTED", "PROBATION_STARTED"}:
             continue
         p = ev.payload
         print()
-        print(f"[tick {_fmt_tick(tick)}] MACRO ACCEPTED {p['id']}")
+        label = "PROBATION STARTED" if ev.kind == "PROBATION_STARTED" else "MACRO ACCEPTED"
+        print(f"[tick {_fmt_tick(tick)}] {label} {p['id']}")
         print(f"syntax: {p['syntax']}")
         print(f"normal form: {p['normal_form']}")
         print(f"historical occurrences: {p['historical_occurrences']}")
         print(f"past DL gain: {p['past_dl_gain']}")
-        print(f"future reuse: {p['future_reuse']}")
         print(f"behavior class: {p['behavior_class']}")
         print()
+
+
+def _print_reject(events: list[StepEvent], tick: int) -> None:
+    for ev in events:
+        if ev.kind != "REJECT":
+            continue
+        p = ev.payload
+        if p.get("reason") != "failed_probation":
+            continue
+        print(
+            f"[tick {_fmt_tick(tick)}] REJECT {p.get('id', '?')} failed_probation "
+            f"G={p.get('future_dl_gain')} ctx={p.get('contexts')} uses={p.get('helpful_uses')}"
+        )
 
 
 def _print_transfer(events: list[StepEvent], tick: int) -> None:

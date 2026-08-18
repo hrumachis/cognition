@@ -35,11 +35,10 @@ class TestIntegration(unittest.TestCase):
             self.assertGreaterEqual(state.stats.terms_executed, 400)
             self.assertGreater(len(state.archive), 10)
             self.assertGreaterEqual(
-                state.stats.abstractions_accepted,
+                state.stats.probations_started,
                 1,
-                msg="expected at least one compression abstraction in the toy SK space",
+                msg="expected at least one historical-MDL candidate to enter shadow probation",
             )
-            self.assertTrue(state.library.active_items())
 
             store = CheckpointStore(state_dir)
             store.save(state, limits)

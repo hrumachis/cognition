@@ -12,6 +12,7 @@ from pathlib import Path
 
 from cognition.library import Library
 from cognition.predictor import Predictor
+from cognition.probation import ProbationCandidate, extract_legacy_probation
 from cognition.search import Search
 from cognition.state import Archive, CognitiveState, Stats, VersionRecord
 from core.limits import Limits
@@ -37,6 +38,7 @@ class CheckpointStore:
             "version": state.version,
             "seed": state.seed,
             "library": state.library.to_obj(),
+            "probation": [c.to_obj() for c in state.probation],
             "predictor": state.predictor.to_obj(),
             "search": state.search.snapshot(),
             "stats": state.stats.to_obj(),
@@ -75,6 +77,11 @@ class CheckpointStore:
         state.library_snapshots = snaps
         if payload.get("prev_library"):
             state.prev_library = Library.from_obj(payload["prev_library"])
+        state.probation = [
+            ProbationCandidate.from_obj(raw) for raw in payload.get("probation", [])
+        ]
+        if not state.probation:
+            state.probation = extract_legacy_probation(state.library)
         if self.archive_path.exists():
             archive_obj = json.loads(self.archive_path.read_text(encoding="utf-8"))
             state.archive = Archive.from_obj(archive_obj)

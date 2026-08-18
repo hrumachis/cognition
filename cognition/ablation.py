@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from cognition.abstraction import archive_dl
 from cognition.evolution import cognitive_step
+from cognition.g1 import available_count
 from cognition.library import Library
 from cognition.state import CognitiveState
 from core.limits import Limits
@@ -38,6 +39,7 @@ class ArmResult:
     name: str
     ticks: int
     candidates: int
+    exhausted: bool
     novel_applied: int
     novel_normal_forms: int
     novel_pairs: int
@@ -53,13 +55,27 @@ class ArmResult:
     heldout_reuse: int
     proposals_evaluated: int
 
+    @property
+    def nontrivial_per_candidate(self) -> float:
+        if self.candidates <= 0:
+            return 0.0
+        return self.novel_nontrivial / self.candidates
+
+    @property
+    def nontrivial_per_step(self) -> float:
+        if self.reduction_steps <= 0:
+            return 0.0
+        return self.novel_nontrivial / self.reduction_steps
+
 
 @dataclass
 class AblationReport:
     freeze_tick: int
     budget: int
+    matched_budget: int
     macros_at_freeze: int
     arms: dict[str, ArmResult] = field(default_factory=dict)
+    sanity: dict[str, ArmResult] = field(default_factory=dict)
 
 
 def run_warmup(ticks: int, limits: Limits, seed: int = 0) -> CognitiveState:
@@ -151,10 +167,15 @@ def run_arm(
     )
 
     emitted = 0
-    for _ in range(budget):
+    attempts = 0
+    exhausted = False
+    attempt_cap = max(budget * 20, budget)
+    while emitted < budget and attempts < attempt_cap:
+        attempts += 1
         result = cognitive_step(state, frozen_limits, allow_promote=False)
         if result.display.get("exhausted"):
             if state.search.exhausted(state.library):
+                exhausted = True
                 break
             continue
         emitted += 1
@@ -182,6 +203,7 @@ def run_arm(
         name=label or mode,
         ticks=state.tick - frozen.tick,
         candidates=emitted,
+        exhausted=exhausted,
         novel_applied=len(novel_applied),
         novel_normal_forms=len(novel_nf),
         novel_pairs=len(novel_pairs),
@@ -239,27 +261,40 @@ def run_ablation(
         # Callers may have used compete. The clean experiment is G0-trained.
         frozen.search.mode = "g0"
 
+    seen = frozen.archive.seen_keys()
+    real_lib = frozen.library
+    rand_lib = library_random_matched(frozen.library, seed + 1)
+    shuf_lib = library_shuffled(frozen.library, seed + 2)
+    matched = min(
+        budget,
+        available_count(real_lib, seen),
+        available_count(rand_lib, seen),
+        available_count(shuf_lib, seen),
+    )
+
     jobs = [
-        {"key": "g0", "frozen": frozen, "mode": "g0", "budget": budget, "limits": limits, "override": None, "label": "G0"},
-        {"key": "g1", "frozen": frozen, "mode": "g1", "budget": budget, "limits": limits, "override": None, "label": "G1(real)"},
+        {"key": "g0", "frozen": frozen, "mode": "g0", "budget": matched, "limits": limits, "override": None, "label": "G0"},
+        {"key": "g1", "frozen": frozen, "mode": "g1", "budget": matched, "limits": limits, "override": None, "label": "G1(real)"},
         {
             "key": "g1_random",
             "frozen": frozen,
             "mode": "g1",
-            "budget": budget,
+            "budget": matched,
             "limits": limits,
-            "override": library_random_matched(frozen.library, seed + 1),
+            "override": rand_lib,
             "label": "G1(random)",
         },
         {
             "key": "g1_shuffled",
             "frozen": frozen,
             "mode": "g1",
-            "budget": budget,
+            "budget": matched,
             "limits": limits,
-            "override": library_shuffled(frozen.library, seed + 2),
+            "override": shuf_lib,
             "label": "G1(shuffled)",
         },
+    ]
+    sanity_jobs = [
         {
             "key": "g1_empty",
             "frozen": frozen,
@@ -279,26 +314,31 @@ def run_ablation(
 
     if parallel:
         scored = map_ordered(_arm_job, jobs, workers=len(jobs))
+        sanity_scored = [_arm_job(job) for job in sanity_jobs]
     else:
         scored = [_arm_job(job) for job in jobs]
+        sanity_scored = [_arm_job(job) for job in sanity_jobs]
 
     arms = {key: result for key, result in scored}
     return AblationReport(
         freeze_tick=frozen.tick,
         budget=budget,
-        macros_at_freeze=len(frozen.library.active_items()),
+        matched_budget=matched,
+        macros_at_freeze=len(frozen.library.promoted_items()),
         arms=arms,
+        sanity={key: result for key, result in sanity_scored},
     )
 
 
 def format_report(report: AblationReport) -> str:
-    order = ["g0", "g1", "g1_random", "g1_shuffled", "g1_empty"]
+    order = ["g0", "g1", "g1_random", "g1_shuffled"]
     arms = [report.arms[k] for k in order if k in report.arms]
     headers = [a.name for a in arms]
     width = 14
     lines = [
-        f"ablation freeze_tick={report.freeze_tick} budget={report.budget} "
-        f"macros={report.macros_at_freeze}  (training=G0 only, learning frozen)",
+        f"ablation freeze_tick={report.freeze_tick} asked={report.budget} "
+        f"matched={report.matched_budget} macros={report.macros_at_freeze}  "
+        f"(training=G0 only, learning frozen, equal candidate budget)",
         "",
         "This compares a handcrafted G1 grammar under content controls.",
         "A G1(real) < G0 result is evidence about this G1 policy on this benchmark,",
@@ -309,12 +349,15 @@ def format_report(report: AblationReport) -> str:
     ]
     rows = [
         ("candidates", "candidates"),
+        ("exhausted", "exhausted"),
         ("novel applied", "novel_applied"),
         ("novel normal forms", "novel_normal_forms"),
         ("novel input->output", "novel_pairs"),
         ("novel classes", "novel_classes"),
         ("novel computed", "novel_computed"),
         ("novel nontrivial", "novel_nontrivial"),
+        ("nontriv / candidate", "nontrivial_per_candidate"),
+        ("nontriv / step", "nontrivial_per_step"),
         ("reduction steps", "reduction_steps"),
         ("DL(Y_future)", "dl_y"),
         ("DL(Y|L_real)", "dl_y_given_l_real"),
@@ -325,6 +368,19 @@ def format_report(report: AblationReport) -> str:
         ("proposals evaluated", "proposals_evaluated"),
     ]
     for label, attr in rows:
-        cells = "".join(f"{getattr(a, attr):>{width}}" for a in arms)
-        lines.append(f"{label:<24}{cells}")
+        cells = []
+        for a in arms:
+            val = getattr(a, attr)
+            if isinstance(val, float):
+                cells.append(f"{val:>{width}.4f}")
+            else:
+                cells.append(f"{val:>{width}}")
+        lines.append(f"{label:<24}{''.join(cells)}")
+    empty = report.sanity.get("g1_empty")
+    if empty is not None:
+        lines.append("")
+        lines.append(
+            f"sanity G1(empty): candidates={empty.candidates} exhausted={empty.exhausted} "
+            "(not in the equal-budget table)"
+        )
     return "\n".join(lines)

@@ -21,7 +21,7 @@ class Limits:
     status_every: int = 25
     propose_every: int = 10
     predictor_memory: int = 4096
-    # Future-test window for probationary macros (G0 computed behaviors).
+    # Future-test window: unique later G0 computed behaviors, not ticks.
     probation_window: int = 20
     probation_min_contexts: int = 2
     probation_tau: int = 2
