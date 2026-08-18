@@ -1,0 +1,10 @@
+{
+  "backend": "sqlite",
+  "config_hash": "66b56c03a023838f705030188f1e7a243aabe32f95721795e7509077eed05c9a",
+  "database": "state.sqlite",
+  "dirty": true,
+  "protocol": "experiment-v3",
+  "schema": 6,
+  "source_commit": "6eb1bbd3179e7b523dd3314d8f0a5a455f24818d",
+  "tick": 18763
+}
