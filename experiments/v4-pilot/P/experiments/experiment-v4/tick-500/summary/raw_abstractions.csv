@@ -1,0 +1,10 @@
+role,name,definition_id,discovery_tick,discovery_context,dl_gain,discovery_occurrences,future_reuse,g1_reuse,natural_future_reuse,heldout_reuse,execution_cost,helped,failed,active,status,behavior_class,normal_form_pretty,probation_g0_seen,probation_contexts,future_dl_gain,next_serial,probation_baseline
+current,A0001,21,10,probation@tick10,13.0,5,19,0,19,0,0,19,0,1,active,stuck,S (K S),0,[],9.0,,[]
+current,A0007,256,70,probation@tick70,63.0,35,70,0,70,0,0,70,0,1,active,identity,S K X0,0,[],5.0,,[]
+current,A0009,343,90,probation@tick90,107.0,71,85,0,85,0,0,85,0,1,active,stuck,S (S X0),0,[],3.0,,[]
+current,A0024,688,240,probation@tick240,133.0,36,2,0,2,0,0,2,0,1,active,stuck,S S (X0 S),0,[],3.0,,[]
+current,A0030,7,300,probation@tick300,137.0,36,10,0,10,0,0,10,0,1,active,stuck,S S K,0,[],5.0,,[]
+prev,A0001,21,10,probation@tick10,13.0,5,16,0,16,0,0,16,0,1,active,stuck,S (K S),0,[],9.0,,[]
+prev,A0007,256,70,probation@tick70,63.0,35,46,0,46,0,0,46,0,1,active,identity,S K X0,0,[],5.0,,[]
+prev,A0009,343,90,probation@tick90,107.0,71,30,0,30,0,0,30,0,1,active,stuck,S (S X0),0,[],3.0,,[]
+prev,A0024,688,240,probation@tick240,133.0,36,0,0,0,0,0,0,0,1,active,stuck,S S (X0 S),0,[],3.0,,[]

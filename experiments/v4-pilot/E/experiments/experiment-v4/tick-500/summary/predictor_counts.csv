@@ -1,0 +1,84 @@
+table,key,class,count
+spine,A0001:1,stuck,4
+spine,A0001:2,novel,10
+spine,A0008:0,stuck,1
+spine,A0008:1,copy_arg_0,1
+spine,A0008:1,copy_arg_2,1
+spine,K:0,stuck,1
+spine,K:1,novel,44
+spine,K:1,stuck,58
+spine,K:2,copy_arg_0,172
+spine,K:2,copy_arg_1,4
+spine,K:2,existing primitive K,2
+spine,K:2,existing primitive S,2
+spine,K:3,copy_arg_1,8
+spine,K:3,copy_arg_2,2
+spine,K:3,existing primitive K,1
+spine,K:3,existing primitive S,1
+spine,K:3,novel,44
+spine,K:4,copy_arg_0,4
+spine,K:4,copy_arg_1,2
+spine,K:4,copy_arg_2,2
+spine,K:4,novel,8
+spine,S:0,stuck,1
+spine,S:1,novel,60
+spine,S:1,stuck,93
+spine,S:2,novel,16
+spine,S:2,stuck,229
+spine,S:3,copy_arg_0,20
+spine,S:3,copy_arg_1,10
+spine,S:3,copy_arg_2,42
+spine,S:3,existing primitive K,1
+spine,S:3,existing primitive S,1
+spine,S:3,novel,224
+spine,S:4,copy_arg_0,2
+spine,S:4,copy_arg_1,1
+spine,S:4,copy_arg_2,1
+spine,S:4,novel,12
+head,A0001,novel,10
+head,A0001,stuck,4
+head,A0008,copy_arg_0,1
+head,A0008,copy_arg_2,1
+head,A0008,stuck,1
+head,K,copy_arg_0,176
+head,K,copy_arg_1,14
+head,K,copy_arg_2,4
+head,K,existing primitive K,3
+head,K,existing primitive S,3
+head,K,novel,96
+head,K,stuck,59
+head,S,copy_arg_0,22
+head,S,copy_arg_1,11
+head,S,copy_arg_2,43
+head,S,existing primitive K,1
+head,S,existing primitive S,1
+head,S,novel,312
+head,S,stuck,323
+arity,0,stuck,3
+arity,1,copy_arg_0,1
+arity,1,copy_arg_2,1
+arity,1,novel,104
+arity,1,stuck,155
+arity,2,copy_arg_0,172
+arity,2,copy_arg_1,4
+arity,2,existing primitive K,2
+arity,2,existing primitive S,2
+arity,2,novel,26
+arity,2,stuck,229
+arity,3,copy_arg_0,20
+arity,3,copy_arg_1,18
+arity,3,copy_arg_2,44
+arity,3,existing primitive K,2
+arity,3,existing primitive S,2
+arity,3,novel,268
+arity,4,copy_arg_0,6
+arity,4,copy_arg_1,3
+arity,4,copy_arg_2,3
+arity,4,novel,20
+majority,,copy_arg_0,199
+majority,,copy_arg_1,25
+majority,,copy_arg_2,48
+majority,,existing primitive K,4
+majority,,existing primitive S,4
+majority,,novel,418
+majority,,stuck,387

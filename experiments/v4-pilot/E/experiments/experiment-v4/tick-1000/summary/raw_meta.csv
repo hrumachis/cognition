@@ -1,0 +1,15 @@
+key,value
+schema_version,6
+tick,1000
+cognitive_version,2
+seed,0
+heldout,0
+source_commit,b9e7ed3e464594f103d28648d6a6c1a6e6943541
+protocol,experiment-v4
+run_commit,b9e7ed3e464594f103d28648d6a6c1a6e6943541
+run_config_hash,edbb69814c6eafa7d675762153a7192f59d1db1bf241f12da7c74241fb69980b
+dirty_at_start,1
+proposal_model,"{""gain_n"": {""identity"": 2, ""stuck"": 9}, ""gain_sum"": {""identity"": 10.0, ""stuck"": 39.0}, ""n_trials"": 1754, ""n_useful"": 11, ""tables"": {""class"": {""constant"": {""useless"": 16}, ""existing primitive K"": {""useless"": 86}, ""existing primitive S"": {""useless"": 85}, ""identity"": {""useful"": 2, ""useless"": 146}, ""novel"": {""useless"": 564}, ""stuck"": {""useful"": 9, ""useless"": 846}}, ""depth"": {""1"": {""useful"": 11, ""useless"": 1625}, ""2+"": {""useless"": 118}}, ""gain"": {""11+"": {""useful"": 11, ""useless"": 1741}, ""5-10"": {""useless"": 2}}, ""kind"": {""exact"": {""useful"": 11, ""useless"": 1743}}, ""learned"": {""0"": {""useful"": 11, ""useless"": 1625}, ""1"": {""useless"": 118}}, ""occ"": {""4-5"": {""useful"": 2, ""useless"": 576}, ""6-8"": {""useful"": 5, ""useless"": 759}, ""9+"": {""useful"": 4, ""useless"": 408}}, ""size"": {""11+"": {""useful"": 1, ""useless"": 1026}, ""5"": {""useful"": 8, ""useless"": 55}, ""7"": {""useless"": 202}, ""9"": {""useful"": 2, ""useless"": 460}}}}"
+dirty,1
+config_hash,edbb69814c6eafa7d675762153a7192f59d1db1bf241f12da7c74241fb69980b
+limits,"{""bind_cost"": 2, ""holdout_n"": 512, ""holdout_salt"": ""experiment-v4-size15-holdout-v1"", ""holdout_size"": 15, ""limits"": {""allow_schemas"": false, ""checkpoint_every"": 250, ""max_abstractions_accepted_per_tick"": 1, ""max_archive_growth_per_cycle"": 64, ""max_candidates_per_tick"": 1, ""max_depth"": 48, ""max_generated_size"": 13, ""max_output_size"": 128, ""max_proposals_per_tick"": 4, ""max_reductions"": 512, ""max_term_size"": 128, ""predictor_memory"": 4096, ""probation_min_contexts"": 2, ""probation_min_helpful_programs"": 2, ""probation_tau"": 2, ""probation_window"": 20, ""propose_every"": 10, ""retire_every"": 200, ""status_every"": 25, ""use_v3_prior"": true}, ""min_abstraction_size"": 5, ""min_dl_gain"": 2, ""min_occurrences"": 4, ""official_training_max_size"": 13, ""protocol"": ""experiment-v4"", ""seed"": 0, ""size11_raw_term_count"": 3238, ""size13_raw_term_count"": 20134}"
