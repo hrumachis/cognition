@@ -42,7 +42,7 @@
   "promoted": 2,
   "protocol": "experiment-v2",
   "seed": 0,
-  "source_commit": "149ff15af840951a588d82756d2c1ba98e3908d8",
+  "source_commit": "0b2c2816c2e687fa89dacf5408c34ea96cf4d2bd",
   "tick": 1000,
   "version": 2
 }

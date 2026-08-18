@@ -7484,7 +7484,7 @@ INSERT INTO "meta" VALUES('tick','2874');
 INSERT INTO "meta" VALUES('cognitive_version','2');
 INSERT INTO "meta" VALUES('seed','0');
 INSERT INTO "meta" VALUES('heldout','0');
-INSERT INTO "meta" VALUES('source_commit','149ff15af840951a588d82756d2c1ba98e3908d8');
+INSERT INTO "meta" VALUES('source_commit','0b2c2816c2e687fa89dacf5408c34ea96cf4d2bd');
 INSERT INTO "meta" VALUES('protocol','experiment-v2');
 INSERT INTO "meta" VALUES('dirty','1');
 INSERT INTO "meta" VALUES('config_hash','33a81e65907616e2ba836ce43328e776caf7e0a1e56b33667855869e2164c383');

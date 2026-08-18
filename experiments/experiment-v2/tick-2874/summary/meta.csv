@@ -1,2 +1,2 @@
 protocol,tick,cognitive_version,source_commit,dirty,seed,config_hash,promoted,probation_live,probation_trials,archive,behaviors,g0_size,g0_index,g0_emitted,g1_emitted,notes
-experiment-v2,2874,2,149ff15af840951a588d82756d2c1ba98e3908d8,True,0,33a81e65907616e2ba836ce43328e776caf7e0a1e56b33667855869e2164c383,2,2,285,2873,4534,12,0,2873,0,size-11 training completion
+experiment-v2,2874,2,0b2c2816c2e687fa89dacf5408c34ea96cf4d2bd,True,0,33a81e65907616e2ba836ce43328e776caf7e0a1e56b33667855869e2164c383,2,2,285,2873,4534,12,0,2873,0,size-11 training completion

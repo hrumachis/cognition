@@ -1,4 +1,4 @@
-confirm protocol=experiment-v2 commit=149ff15af840951a588d82756d2c1ba98e3908d8 dirty=True config=566656760f33 freeze=2874 holdout=512 promoted=2 training=incomplete (tick 2874 < 3238)
+confirm protocol=experiment-v2 commit=0b2c2816c2e687fa89dacf5408c34ea96cf4d2bd dirty=True config=566656760f33 freeze=2874 holdout=512 promoted=2 training=incomplete (tick 2874 < 3238)
 H1 compression (size-13 holdout; shuffled is not a primary null)
   DL(Y_13)           4056
   DL(Y|L_real)       3808
