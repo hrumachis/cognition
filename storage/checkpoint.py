@@ -55,6 +55,8 @@ class CheckpointStore:
             "limits": _limits_obj(limits) if limits is not None else None,
             "run_commit": state.run_commit,
             "run_config_hash": state.run_config_hash,
+            "run_config": state.run_config,
+            "run_id": state.run_id,
             "dirty_at_start": state.dirty_at_start,
         }
         _atomic_write_json(self.path, payload)
@@ -86,6 +88,10 @@ class CheckpointStore:
             state.prev_library = Library.from_obj(payload["prev_library"])
         state.run_commit = str(payload.get("run_commit", "") or "")
         state.run_config_hash = str(payload.get("run_config_hash", "") or "")
+        state.run_id = str(payload.get("run_id", "") or "")
+        raw_cfg = payload.get("run_config")
+        if isinstance(raw_cfg, dict):
+            state.run_config = dict(raw_cfg)
         if "dirty_at_start" in payload and payload["dirty_at_start"] is not None:
             state.dirty_at_start = bool(payload["dirty_at_start"])
         state.probation = [

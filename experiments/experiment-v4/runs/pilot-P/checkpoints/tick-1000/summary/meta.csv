@@ -1,0 +1,2 @@
+protocol,tick,cognitive_version,source_commit,dirty_at_start,seed,config_hash,promoted,probation_live,probation_trials,archive,behaviors,g0_size,g0_index,g0_emitted,g0_scanned,g0_skipped_seen,g1_emitted,notes
+experiment-v4,1000,10,b9e7ed3e464594f103d28648d6a6c1a6e6943541,True,0,cfa608d85f5531893c94f3cc76fc17ddd4cb237b201e65ed690d20c0ef0af54d,10,2,98,1000,2139,11,551,1000,1101,101,0,imported from state-v4-pilot-P (proposal_compute unavailable)

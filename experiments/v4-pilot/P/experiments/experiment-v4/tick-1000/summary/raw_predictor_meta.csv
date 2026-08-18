@@ -1,2 +1,0 @@
-id,attempts,exact_correct,class_correct,unknown,capacity,log_loss_bits,baseline_log_loss_bits,nll_count
-1,2129,1031,1705,10,0,2220.1433800968575,3816.6972485308866,2139

@@ -47,9 +47,10 @@ Do not loosen `τ`, shrink `MIN_OCCURRENCES`, inflate the probation window, hard
 ## How to run
 
 ```bash
-python main.py --official --reset
-# trains through size-13 G0, snapshots 500/1000/2000/5000/10000 and completion, then confirms on size 15
-python main.py --official --reset --exact-only   # arm E
-python main.py --official --ablate --budget 80 --controls 20
-python main.py --official --confirm
+python main.py --run-id pilot-P --reset --ticks 1000 --v3-prior
+python main.py --run-id pilot-E --reset --ticks 1000 --v3-prior --exact-only
+python main.py --run-id official-P --official --reset --train-only
+python main.py --run-id official-E --official --reset --train-only --exact-only
 ```
+
+Each `--run-id` lives under `experiments/experiment-v4/runs/<id>/`: `run.json` (frozen at start), ignored `live/` runtime, and committed `checkpoints/tick-N/summary/*.csv`. `--state-dir` remains for tests and one-off work.

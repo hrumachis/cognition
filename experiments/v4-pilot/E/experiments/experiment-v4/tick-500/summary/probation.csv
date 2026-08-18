@@ -1,3 +1,0 @@
-id,kind,n_schema_vars,definition,definition_size,proposal_tick,historical_dl_gain,historical_occurrences,behaviors_seen,future_dl_saving,future_gains,score,cost,helpful_uses,helpful_programs,helpful_contexts,base_version,behavior_class,model_p_useful_at_proposal,model_expected_value,historical_rank,model_rank,selection
-A0049,exact,0,S (K (K S)),7,490,51.0,10,13,0.0,0 0 0 0 0 0 0 0 0 0 0 0 0,-9.0,9,0,0,,2,stuck,0.00817399148645962,0.035420629774658347,1,21,explore
-A0050,exact,0,K (S (S S)),7,500,51.0,10,0,0.0,,-9.0,9,0,0,,2,stuck,0.008160259300883224,0.03536112363716064,1,22,explore

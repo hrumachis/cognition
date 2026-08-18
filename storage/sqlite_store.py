@@ -209,6 +209,13 @@ class SqliteStateStore:
         state.heldout = meta.get("heldout", "0") == "1"
         state.run_commit = str(meta.get("run_commit", "") or "")
         state.run_config_hash = str(meta.get("run_config_hash", "") or "")
+        state.run_id = str(meta.get("run_id", "") or "")
+        raw_cfg = meta.get("run_config")
+        if raw_cfg:
+            try:
+                state.run_config = json.loads(raw_cfg)
+            except json.JSONDecodeError:
+                state.run_config = {}
         if "dirty_at_start" in meta:
             state.dirty_at_start = meta.get("dirty_at_start") == "1"
         boot = self._load_library("boot", terms)
@@ -460,12 +467,18 @@ class SqliteStateStore:
             "protocol": PROTOCOL_VERSION,
             "run_commit": state.run_commit,
             "run_config_hash": state.run_config_hash,
+            "run_config": json.dumps(state.run_config or {}, sort_keys=True),
+            "run_id": state.run_id,
             "dirty_at_start": (
                 "" if state.dirty_at_start is None else ("1" if state.dirty_at_start else "0")
             ),
             "proposal_model": json.dumps(state.proposal_model.to_obj(), sort_keys=True),
         }
-        if limits is not None:
+        if state.run_commit:
+            pairs["source_commit"] = state.run_commit
+            pairs["config_hash"] = state.run_config_hash
+            pairs["limits"] = json.dumps(state.run_config or {}, sort_keys=True)
+        elif limits is not None:
             prov = collect_provenance(limits, state.seed)
             pairs["source_commit"] = prov.commit
             pairs["dirty"] = "1" if prov.dirty else "0"
@@ -477,18 +490,16 @@ class SqliteStateStore:
         )
 
     def _write_manifest(self, state: CognitiveState) -> None:
-        from core.limits import DEFAULT_LIMITS
-
-        prov = collect_provenance(DEFAULT_LIMITS, state.seed)
         payload = {
             "tick": state.tick,
             "schema": SCHEMA_VERSION,
             "backend": "sqlite",
             "database": "state.sqlite",
-            "source_commit": prov.commit,
+            "source_commit": state.run_commit,
             "protocol": PROTOCOL_VERSION,
-            "dirty": prov.dirty,
-            "config_hash": prov.config_hash,
+            "dirty_at_start": state.dirty_at_start,
+            "config_hash": state.run_config_hash,
+            "run_id": state.run_id,
         }
         text = json.dumps(payload, indent=2, sort_keys=True)
         try:

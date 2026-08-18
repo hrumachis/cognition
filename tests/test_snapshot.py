@@ -26,7 +26,9 @@ class TestSnapshot(unittest.TestCase):
             try:
                 store.save(state, limits)
                 dest = snapshot_dir(root, PROTOCOL_VERSION, state.tick)
-                export_snapshot(state, limits, store.path, dest, notes="unit test")
+                export_snapshot(
+                    state, limits, store.path, dest, notes="unit test", include_sqlite=True
+                )
             finally:
                 store.close()
             self.assertTrue((dest / "manifest.json").exists())

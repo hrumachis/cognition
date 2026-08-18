@@ -9,3 +9,8 @@ venv/
 .idea/
 .vscode/
 state/
+state-*/
+experiments/**/runs/**/live/
+experiments/**/runs/**/checkpoints/**/state.sqlite
+experiments/**/runs/**/checkpoints/**/state.sql
+experiments/**/runs/**/checkpoints/**/summary/raw_*.csv

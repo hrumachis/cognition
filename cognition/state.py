@@ -414,6 +414,8 @@ class CognitiveState:
     heldout: bool = False
     run_commit: str = ""
     run_config_hash: str = ""
+    run_config: dict = field(default_factory=dict)
+    run_id: str = ""
     dirty_at_start: bool | None = None
 
     def __post_init__(self) -> None:

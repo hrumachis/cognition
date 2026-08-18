@@ -262,14 +262,18 @@ def _start_probation(
     occurrences = prop.occurrences
     kind = prop.kind
     baseline_ids = state.library.promoted_names()
-    classify_steps: list[int] = []
-    bclass, nf = classify_definition(
-        definition, state.library.lookup, Limits(), steps_out=classify_steps
-    )
-    state.stats.proposal_classify_calls += 1
-    state.stats.proposal_classify_reduction_steps += sum(classify_steps)
     if prop.behavior_class and prop.behavior_class != "unknown":
         bclass = prop.behavior_class
+        nf_pretty = prop.normal_form_pretty or pretty(definition)
+        nf = definition
+    else:
+        classify_steps: list[int] = []
+        bclass, nf = classify_definition(
+            definition, state.library.lookup, Limits(), steps_out=classify_steps
+        )
+        state.stats.proposal_classify_calls += 1
+        state.stats.proposal_classify_reduction_steps += sum(classify_steps)
+        nf_pretty = pretty(nf)
     trial = Abstraction(
         id="_trial",
         definition=definition,
@@ -308,7 +312,7 @@ def _start_probation(
         base_ids=baseline_ids,
         base_version=state.version,
         behavior_class=bclass,
-        normal_form_pretty=pretty(nf),
+        normal_form_pretty=nf_pretty,
         kind=kind,
         model_p_useful=prop.model_p_useful,
         model_expected_value=prop.model_expected_value,
@@ -334,7 +338,7 @@ def _start_probation(
             {
                 "id": name,
                 "syntax": pretty(definition),
-                "normal_form": pretty(nf),
+                "normal_form": nf_pretty,
                 "historical_occurrences": occurrences,
                 "past_dl_gain": int(gain),
                 "behavior_class": bclass,

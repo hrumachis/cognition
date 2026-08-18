@@ -1,0 +1,52 @@
+{
+  "arm": "E",
+  "complete": true,
+  "config": {
+    "allow_schemas": false,
+    "full": {
+      "bind_cost": 2,
+      "holdout_n": 512,
+      "holdout_salt": "experiment-v4-size15-holdout-v1",
+      "holdout_size": 15,
+      "limits": {
+        "allow_schemas": false,
+        "checkpoint_every": 250,
+        "max_abstractions_accepted_per_tick": 1,
+        "max_archive_growth_per_cycle": 64,
+        "max_candidates_per_tick": 1,
+        "max_depth": 48,
+        "max_generated_size": 13,
+        "max_output_size": 128,
+        "max_proposals_per_tick": 4,
+        "max_reductions": 512,
+        "max_term_size": 128,
+        "predictor_memory": 4096,
+        "probation_min_contexts": 2,
+        "probation_min_helpful_programs": 2,
+        "probation_tau": 2,
+        "probation_window": 20,
+        "propose_every": 10,
+        "retire_every": 200,
+        "status_every": 25,
+        "use_v3_prior": true
+      },
+      "min_abstraction_size": 5,
+      "min_dl_gain": 2,
+      "min_occurrences": 4,
+      "official_training_max_size": 13,
+      "protocol": "experiment-v4",
+      "seed": 0,
+      "size11_raw_term_count": 3238,
+      "size13_raw_term_count": 20134
+    },
+    "max_generated_size": 13,
+    "use_v3_prior": true
+  },
+  "config_hash": "edbb69814c6eafa7d675762153a7192f59d1db1bf241f12da7c74241fb69980b",
+  "dirty_at_start": true,
+  "end_tick": 1000,
+  "protocol": "experiment-v4",
+  "run_id": "pilot-E",
+  "seed": 0,
+  "source_commit": "b9e7ed3e464594f103d28648d6a6c1a6e6943541"
+}

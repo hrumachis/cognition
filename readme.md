@@ -63,14 +63,9 @@ DISCOVERY is only natural or held-out G0 reuse — never G1 instantiating the na
 No install, no API keys, no Docker, no models.
 
 ```bash
-python main.py
-python main.py --verbose
-python main.py --reset
-python main.py --status
-python main.py --official --reset --ticks 3238
-python main.py --eval --eval-budget 80
-python main.py --official --confirm
-python main.py --ablate --freeze-tick 3238 --budget 80
+python main.py --run-id pilot-P --reset --ticks 1000 --v3-prior
+python main.py --status --run-id pilot-P
+python main.py --official --reset --train-only --run-id official-P
 ```
 
 Tests:

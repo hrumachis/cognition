@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -34,6 +35,16 @@ from core.limits import DEFAULT_LIMITS, OFFICIAL_TRAINING_LIMITS, Limits
 from dataclasses import replace
 from storage.checkpoint import CheckpointStore
 from storage.events import EventLog
+from storage.runs import (
+    arm_name,
+    checkpoint_dir,
+    freeze_run_identity,
+    infer_exact_only,
+    live_dir,
+    run_json_path,
+    update_run_end,
+    write_run_json,
+)
 from storage.snapshot import export_snapshot, snapshot_dir
 from storage.sqlite_store import SqliteStateStore, migrate_json_to_sqlite
 
@@ -44,7 +55,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--reset", action="store_true", help="wipe state and start from t=0")
     p.add_argument("--status", action="store_true", help="print checkpoint status and exit")
     p.add_argument("--ticks", type=int, default=0, help="run this many ticks then stop (0 = forever)")
-    p.add_argument("--state-dir", type=Path, default=Path("state"), help="checkpoint directory")
+    p.add_argument("--state-dir", type=Path, default=Path("state"), help="legacy live directory (prefer --run-id)")
+    p.add_argument("--run-id", type=str, default="", help="experiment run id, e.g. pilot-P")
+    p.add_argument(
+        "--import-run",
+        type=Path,
+        default=None,
+        help="import a legacy state directory into --run-id and export its checkpoint",
+    )
+    p.add_argument(
+        "--import-protocol",
+        type=str,
+        default="",
+        help="protocol folder for --import-run (default: current protocol)",
+    )
     p.add_argument("--seed", type=int, default=0, help="deterministic seed (reserved)")
     p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
     p.add_argument("--eval", action="store_true", help="training-diagnostic G0 eval; does not write the checkpoint")
@@ -69,13 +93,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--snapshot",
         action="store_true",
-        help="export experiments/<protocol>/tick-N snapshot and exit",
+        help="export a checkpoint for the current run and exit",
     )
     p.add_argument(
         "--snapshot-root",
         type=Path,
         default=Path("."),
-        help="root for experiments/ snapshots",
+        help="legacy root for experiments/ snapshots when --run-id is omitted",
     )
     p.add_argument("--snapshot-notes", type=str, default="", help="notes field in snapshot manifest")
     p.add_argument("--freeze-tick", type=int, default=150, help="ablation freeze tick")
@@ -397,15 +421,27 @@ def _print_retire(events: list[StepEvent], tick: int) -> None:
         print(f"[tick {_fmt_tick(tick)}] RETIRE {ident} {' '.join(extras)}")
 
 
+def resolve_live_dir(args: argparse.Namespace) -> Path:
+    if args.run_id:
+        return live_dir(args.run_id)
+    return args.state_dir
+
+
 def _write_exit_snapshot(
     state: CognitiveState,
     limits: Limits,
     state_dir: Path,
     notes: str,
     root: Path | None = None,
+    run_id: str = "",
 ) -> Path | None:
     try:
-        dest = snapshot_dir(root or Path("."), PROTOCOL_VERSION, state.tick)
+        if run_id:
+            dest = checkpoint_dir(run_id, state.tick)
+            include_sqlite = False
+        else:
+            dest = snapshot_dir(root or Path("."), PROTOCOL_VERSION, state.tick)
+            include_sqlite = True
         sqlite_path = state_dir / "state.sqlite"
         return export_snapshot(
             state,
@@ -413,6 +449,7 @@ def _write_exit_snapshot(
             sqlite_path if sqlite_path.exists() else None,
             dest,
             notes=notes,
+            include_sqlite=include_sqlite,
         )
     except OSError as exc:
         print(f"snapshot failed: {exc}")
@@ -452,13 +489,22 @@ def run_session(
     exact_only: bool = False,
     v3_prior: bool = False,
     train_only: bool = False,
+    run_id: str = "",
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
+        if run_id:
+            from storage.runs import run_root
+
+            root = run_root(run_id)
+            if root.exists():
+                shutil.rmtree(root)
     state_dir.mkdir(parents=True, exist_ok=True)
 
     limits = make_limits(official=official, exact_only=exact_only, v3_prior=v3_prior)
     store, state = load_or_init(state_dir, seed)
+    if run_id:
+        state.run_id = run_id
     refuse, warning = _resume_guard(state, limits, official=official)
     if refuse:
         store.close()
@@ -466,11 +512,16 @@ def run_session(
     if warning and report:
         print(warning)
         print()
-    if not state.run_commit:
-        prov = collect_provenance(limits, seed)
-        state.run_commit = prov.commit
-        state.run_config_hash = prov.config_hash
-        state.dirty_at_start = prov.dirty
+    freeze_run_identity(state, limits, seed)
+    if run_id:
+        write_run_json(
+            run_json_path(run_id),
+            run_id=run_id,
+            arm=arm_name(exact_only=exact_only),
+            state=state,
+            limits=limits,
+            seed=seed,
+        )
     if state.tick == 0 and limits.use_v3_prior and state.proposal_model.n_trials == 0:
         from cognition.prior import apply_v3_prior
 
@@ -522,7 +573,12 @@ def run_session(
             ran += 1
             if state.tick in EVAL_POINTS:
                 snap = _write_exit_snapshot(
-                    state, limits, state_dir, notes="training diagnostic", root=snapshot_root
+                    state,
+                    limits,
+                    state_dir,
+                    notes="training diagnostic",
+                    root=snapshot_root,
+                    run_id=run_id,
                 )
                 if report and snap is not None:
                     print(f"snapshot: {snap}")
@@ -560,7 +616,14 @@ def run_session(
             state_dir,
             notes="session exit" if not reached_horizon else "size-13 training completion",
             root=snapshot_root,
+            run_id=run_id,
         )
+        if run_id:
+            update_run_end(
+                run_json_path(run_id),
+                state.tick,
+                complete=bool(reached_horizon),
+            )
         if report:
             print()
             print_status(state)
@@ -579,13 +642,92 @@ def run_session(
     return state
 
 
+def import_legacy_run(
+    src: Path,
+    run_id: str,
+    *,
+    exact_only: bool,
+    seed: int,
+    root: Path | None = None,
+    protocol: str = PROTOCOL_VERSION,
+) -> Path:
+    """Load a legacy state directory and write the new run checkpoint (no sqlite)."""
+    from storage.provenance import canonical_config, config_hash
+
+    store = SqliteStateStore(src)
+    try:
+        state = store.load()
+    finally:
+        store.close()
+    source_man: dict = {}
+    man = src / "manifest.json"
+    if man.exists():
+        source_man = json.loads(man.read_text(encoding="utf-8"))
+    if not state.run_commit:
+        state.run_commit = str(source_man.get("source_commit", "") or "")
+    if source_man.get("dirty_at_start") is True or source_man.get("dirty") is True:
+        state.dirty_at_start = True
+    state.run_id = run_id
+    if protocol == PROTOCOL_VERSION:
+        # Current protocol: reconstruct arm config so P and E hashes differ.
+        limits = make_limits(exact_only=exact_only, v3_prior=True)
+        state.run_config = canonical_config(limits, seed)
+        state.run_config_hash = config_hash(state.run_config)
+    else:
+        # Historical protocol: never rewrite provenance from current defaults.
+        limits = Limits()
+        src_hash = str(source_man.get("config_hash") or state.run_config_hash or "")
+        state.run_config_hash = src_hash
+        if isinstance(source_man.get("config"), dict):
+            state.run_config = dict(source_man["config"])
+        elif not state.run_config:
+            state.run_config = {"protocol": protocol, "seed": seed}
+    dest_root = live_dir(run_id, protocol=protocol, root=root)
+    dest_root.mkdir(parents=True, exist_ok=True)
+    write_run_json(
+        run_json_path(run_id, protocol=protocol, root=root),
+        run_id=run_id,
+        arm=arm_name(exact_only=exact_only),
+        state=state,
+        limits=limits,
+        seed=seed,
+        protocol=protocol,
+    )
+    dest = checkpoint_dir(run_id, state.tick, protocol=protocol, root=root)
+    export_snapshot(
+        state,
+        limits,
+        None,
+        dest,
+        notes=f"imported from {src.as_posix()} (proposal_compute unavailable)",
+        include_sqlite=False,
+        proposal_compute="unavailable",
+        protocol=protocol,
+    )
+    update_run_end(run_json_path(run_id, protocol=protocol, root=root), state.tick, complete=True)
+    return dest
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         sys.stdout.reconfigure(line_buffering=True)
     except (AttributeError, OSError):
         pass
     args = parse_args(argv)
-    state_dir: Path = args.state_dir
+    if args.import_run:
+        if not args.run_id:
+            print("--import-run requires --run-id")
+            return 2
+        dest = import_legacy_run(
+            args.import_run,
+            args.run_id,
+            exact_only=args.exact_only or infer_exact_only(args.run_id),
+            seed=args.seed,
+            protocol=args.import_protocol or PROTOCOL_VERSION,
+        )
+        print(f"imported {args.import_run} -> {dest}")
+        return 0
+    state_dir: Path = resolve_live_dir(args)
     if args.official:
         reason = refuse_if_official(True, collect_provenance(make_limits(official=True), args.seed))
         if reason:
@@ -618,13 +760,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.snapshot:
         store, state = load_or_init(state_dir, args.seed)
         try:
-            dest = snapshot_dir(args.snapshot_root, PROTOCOL_VERSION, state.tick)
+            if args.run_id:
+                dest = checkpoint_dir(args.run_id, state.tick)
+                include_sqlite = False
+            else:
+                dest = snapshot_dir(args.snapshot_root, PROTOCOL_VERSION, state.tick)
+                include_sqlite = True
             export_snapshot(
                 state,
                 make_limits(),
                 store.path if store.path.exists() else None,
                 dest,
                 notes=args.snapshot_notes or "manual snapshot",
+                include_sqlite=include_sqlite,
             )
         finally:
             store.close()
@@ -692,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
         exact_only=args.exact_only,
         v3_prior=args.v3_prior,
         train_only=args.train_only,
+        run_id=args.run_id,
     )
     return 0
 

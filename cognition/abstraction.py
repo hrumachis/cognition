@@ -36,6 +36,7 @@ class Proposal:
     historical_rank: int = 0
     model_rank: int = 0
     selection: str = "model"
+    normal_form_pretty: str = ""
 
 
 def term_dl(term: Term) -> int:
@@ -187,6 +188,7 @@ def propose(
                 historical_rank=cand.historical_rank,
                 model_rank=cand.model_rank,
                 selection=cand.selection,
+                normal_form_pretty=cand.normal_form_pretty,
             )
         )
     scored.sort(key=lambda p: (p.exact_gain or 0.0, p.estimated_gain), reverse=True)
@@ -213,6 +215,7 @@ def _with_ranks(
         historical_rank=prop.historical_rank if historical_rank is None else historical_rank,
         model_rank=prop.model_rank if model_rank is None else model_rank,
         selection=prop.selection if selection is None else selection,
+        normal_form_pretty=prop.normal_form_pretty,
     )
 
 
@@ -222,7 +225,7 @@ def _annotate_proposal(prop: Proposal, library: Library, model, compute: dict | 
     from core.limits import Limits
 
     classify_steps: list[int] = []
-    bclass, _nf = classify_definition(prop.term, library.lookup, Limits(), steps_out=classify_steps)
+    bclass, nf = classify_definition(prop.term, library.lookup, Limits(), steps_out=classify_steps)
     if compute is not None:
         compute["classify_calls"] = compute.get("classify_calls", 0) + 1
         compute["classify_steps"] = compute.get("classify_steps", 0) + sum(classify_steps)
@@ -257,6 +260,7 @@ def _annotate_proposal(prop: Proposal, library: Library, model, compute: dict | 
         historical_rank=prop.historical_rank,
         model_rank=prop.model_rank,
         selection=prop.selection,
+        normal_form_pretty=pretty(nf),
     )
 
 

@@ -1,0 +1,2 @@
+protocol,tick,cognitive_version,source_commit,dirty_at_start,seed,config_hash,promoted,probation_live,probation_trials,archive,behaviors,g0_size,g0_index,g0_emitted,g0_scanned,g0_skipped_seen,g1_emitted,notes
+experiment-v3,18763,3,6eb1bbd3179e7b523dd3314d8f0a5a455f24818d,True,0,66b56c03a023838f705030188f1e7a243aabe32f95721795e7509077eed05c9a,3,2,1656,18761,25190,14,0,18761,20134,1373,0,imported from state-overnight (proposal_compute unavailable)

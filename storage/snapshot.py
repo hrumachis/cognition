@@ -1,7 +1,7 @@
-"""Deliberate experiment snapshot for GitHub review.
+"""Scientific checkpoint export.
 
-Live runtime stays in ignored state/. Snapshots go under experiments/
-as sqlite + a plain-text SQL dump + decoded CSVs.
+Run checkpoints write manifest + decoded CSVs. SQLite copies are
+optional forensics, not the default committed artifact.
 """
 
 from __future__ import annotations
@@ -27,47 +27,62 @@ def snapshot_dir(root: Path, protocol: str, tick: int) -> Path:
 
 def export_snapshot(
     state: CognitiveState,
-    limits: Limits,
+    limits: Limits | None,
     sqlite_path: Path | None,
     dest: Path,
     notes: str = "",
+    *,
+    include_sqlite: bool = False,
+    proposal_compute: str | None = None,
+    protocol: str = PROTOCOL_VERSION,
 ) -> Path:
-    """Write dest/{manifest.json,state.sqlite,state.sql,summary/*.csv}."""
+    """Write dest/{manifest.json,summary/*.csv}. SQLite is optional."""
     dest = Path(dest)
     summary = dest / "summary"
     summary.mkdir(parents=True, exist_ok=True)
-    prov = collect_provenance(limits, state.seed)
+    config = dict(state.run_config) if state.run_config else (
+        collect_provenance(limits, state.seed).config if limits is not None else {}
+    )
+    commit = state.run_commit
+    config_hash = state.run_config_hash
+    if (not commit or not config_hash) and limits is not None:
+        prov = collect_provenance(limits, state.seed)
+        commit = commit or prov.commit
+        config_hash = config_hash or prov.config_hash
+        if not config:
+            config = dict(prov.config)
 
-    if sqlite_path is not None and sqlite_path.exists():
+    if include_sqlite and sqlite_path is not None and sqlite_path.exists():
         shutil.copy2(sqlite_path, dest / "state.sqlite")
         _dump_sql(sqlite_path, dest / "state.sql")
         _export_raw_tables(sqlite_path, summary)
 
     manifest = {
-        "protocol": PROTOCOL_VERSION,
+        "protocol": protocol,
         "tick": state.tick,
         "version": state.version,
-        "source_commit": state.run_commit or prov.commit,
-        "run_commit": state.run_commit or prov.commit,
-        "run_config_hash": state.run_config_hash or prov.config_hash,
+        "run_id": state.run_id,
+        "source_commit": commit,
+        "run_commit": commit,
+        "run_config_hash": config_hash,
         "dirty_at_start": state.dirty_at_start,
-        "dirty_now": prov.dirty,
         "seed": state.seed,
-        "config_hash": state.run_config_hash or prov.config_hash,
-        "config": prov.config,
+        "config_hash": config_hash,
+        "config": config,
         "promoted": len(state.library.promoted_items()),
         "probation": len(state.probation),
         "probation_trials": len(state.probation_log),
         "archive": len(state.archive),
         "behaviors": len(state.archive.behaviors),
         "notes": notes,
+        "proposal_compute": proposal_compute,
     }
     (dest / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True),
         encoding="utf-8",
     )
 
-    _write_csv(summary / "meta.csv", [_meta_row(state, prov, notes)])
+    _write_csv(summary / "meta.csv", [_meta_row(state, commit, config_hash, notes, protocol=protocol)])
     _write_csv(summary / "abstractions.csv", _abstraction_rows(state))
     _write_csv(summary / "probation.csv", _live_probation_rows(state))
     _write_csv(summary / "probation_trials.csv", _trial_rows(state))
@@ -75,7 +90,7 @@ def export_snapshot(
     _write_csv(summary / "predictor_counts.csv", _predictor_count_rows(state))
     _write_csv(summary / "proposal_model.csv", _proposal_model_rows(state.proposal_model))
     _write_csv(summary / "search.csv", [_search_row(state)])
-    _write_csv(summary / "stats.csv", [_stats_row(state)])
+    _write_csv(summary / "stats.csv", [_stats_row(state, proposal_compute=proposal_compute)])
     return dest
 
 
@@ -138,15 +153,22 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def _meta_row(state: CognitiveState, prov, notes: str) -> dict:
+def _meta_row(
+    state: CognitiveState,
+    commit: str,
+    config_hash: str,
+    notes: str,
+    *,
+    protocol: str = PROTOCOL_VERSION,
+) -> dict:
     return {
-        "protocol": PROTOCOL_VERSION,
+        "protocol": protocol,
         "tick": state.tick,
         "cognitive_version": state.version,
-        "source_commit": prov.commit,
-        "dirty": prov.dirty,
+        "source_commit": commit,
+        "dirty_at_start": state.dirty_at_start,
         "seed": state.seed,
-        "config_hash": prov.config_hash,
+        "config_hash": config_hash,
         "promoted": len(state.library.promoted_items()),
         "probation_live": len(state.probation),
         "probation_trials": len(state.probation_log),
@@ -320,9 +342,9 @@ def _search_row(state: CognitiveState) -> dict:
     }
 
 
-def _stats_row(state: CognitiveState) -> dict:
+def _stats_row(state: CognitiveState, proposal_compute: str | None = None) -> dict:
     s = state.stats
-    return {
+    row = {
         "ticks": s.ticks,
         "terms_executed": s.terms_executed,
         "computed_behaviors": s.computed_behaviors,
@@ -354,6 +376,16 @@ def _stats_row(state: CognitiveState) -> dict:
         "proposal_exact_score_compressions": s.proposal_exact_score_compressions,
         "proposal_compute": s.proposal_compute,
     }
+    if proposal_compute == "unavailable":
+        for key in (
+            "proposal_classify_calls",
+            "proposal_classify_reduction_steps",
+            "proposal_exact_score_calls",
+            "proposal_exact_score_compressions",
+            "proposal_compute",
+        ):
+            row[key] = "unavailable"
+    return row
 
 
 def _proposal_model_rows(model: ProposalModel) -> list[dict]:
