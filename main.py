@@ -21,7 +21,8 @@ from pathlib import Path
 from cognition.ablation import format_report, run_ablation
 from cognition.evaluate import evaluate_future, evaluate_holdout, format_confirm, format_eval
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
-from cognition.protocol import EVAL_POINTS, PROTOCOL_VERSION, SIZE11_TICK
+from cognition.holdout import holdout_overlap, select_holdout
+from cognition.protocol import EVAL_POINTS, PROTOCOL_VERSION, official_training_complete
 from storage.provenance import collect_provenance, refuse_if_official
 from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, OFFICIAL_TRAINING_LIMITS, Limits
@@ -98,17 +99,30 @@ def print_status(state: CognitiveState) -> None:
     print(f"cognitive version: {state.version}")
     print(f"protocol: {PROTOCOL_VERSION}")
     try:
-        prov = collect_provenance(make_limits(), state.seed)
-        print(
-            f"commit: {prov.commit} dirty={str(prov.dirty).lower()} "
-            f"config={prov.config_hash}"
+        limits = (
+            make_limits(official=True)
+            if state.search.g0.max_size == 11
+            else make_limits()
         )
+        if state.run_commit:
+            print(
+                f"run_commit: {state.run_commit} dirty_at_start={state.dirty_at_start} "
+                f"run_config={state.run_config_hash}"
+            )
+        else:
+            prov = collect_provenance(limits, state.seed)
+            print(
+                f"commit: {prov.commit} dirty_now={str(prov.dirty).lower()} "
+                f"config={prov.config_hash}"
+            )
     except Exception:
         pass
     print(
         f"generator: mode={state.search.mode} active={state.search.active} "
         f"G0 size={state.search.g0.size} idx={state.search.g0.index} "
-        f"emitted G0={state.search.g0_emitted} G1={state.search.g1_emitted}"
+        f"emitted G0={state.search.g0_emitted} "
+        f"scanned={state.search.g0.scanned} skipped={state.search.g0.skipped_seen} "
+        f"G1={state.search.g1_emitted}"
     )
     print(
         f"abstractions: {payload['abstractions']} "
@@ -359,6 +373,8 @@ def _write_confirm_files(dest: Path, report) -> None:
 
     if getattr(report, "leave_one_out", None):
         _write_csv(summary / "leave_one_out.csv", list(report.leave_one_out))
+    if getattr(report, "confirm_detail", None):
+        _write_csv(summary / "confirm_detail.csv", list(report.confirm_detail))
 
 
 def persist_events(log: EventLog, events: list[StepEvent], tick: int) -> None:
@@ -383,9 +399,12 @@ def run_session(
     state_dir.mkdir(parents=True, exist_ok=True)
 
     limits = make_limits(official=official)
-    if official and ticks == 0:
-        ticks = SIZE11_TICK
     store, state = load_or_init(state_dir, seed)
+    if official and not state.run_commit:
+        prov = collect_provenance(limits, seed)
+        state.run_commit = prov.commit
+        state.run_config_hash = prov.config_hash
+        state.dirty_at_start = prov.dirty
     log = EventLog(state_dir / "events.jsonl")
     state.search.enumerator.max_size = limits.max_generated_size
     if mode:
@@ -395,7 +414,10 @@ def run_session(
         if state.tick == 0:
             print("cognition v0 — SK substrate, G0/G1 compete, behavioral probes")
             if official:
-                print(f"official training: stop at tick {SIZE11_TICK}, G0 max size {limits.max_generated_size}")
+                print(
+                    f"official training: G0 max size {limits.max_generated_size}; "
+                    "stop when the size-11 enumerator is exhausted"
+                )
             print("ctrl+c checkpoints and exits")
             print()
         else:
@@ -404,14 +426,18 @@ def run_session(
 
     ran = 0
     interrupted = False
-    started_tick = state.tick
-    reached_horizon = official and state.tick >= SIZE11_TICK
+    started_complete = official and official_training_complete(state)
+    reached_horizon = started_complete
     try:
         while True:
-            if official and state.tick >= SIZE11_TICK:
+            if official and official_training_complete(state):
                 reached_horizon = True
                 if report:
-                    print(f"[tick {_fmt_tick(state.tick)}] official size-11 horizon — stopping")
+                    print(
+                        f"[tick {_fmt_tick(state.tick)}] official G0 size-11 exhausted "
+                        f"(emitted={state.search.g0_emitted} scanned={state.search.g0.scanned} "
+                        f"skipped={state.search.g0.skipped_seen}) — stopping"
+                    )
                 break
             if ticks > 0 and ran >= ticks:
                 break
@@ -423,15 +449,12 @@ def run_session(
                 sys.stdout.flush()
             ran += 1
             if state.tick in EVAL_POINTS:
-                note = (
-                    "size-11 training completion"
-                    if state.tick == SIZE11_TICK
-                    else "training diagnostic"
+                snap = _write_exit_snapshot(
+                    state, limits, state_dir, notes="training diagnostic", root=snapshot_root
                 )
-                snap = _write_exit_snapshot(state, limits, state_dir, notes=note, root=snapshot_root)
                 if report and snap is not None:
                     print(f"snapshot: {snap}")
-            if official and state.tick >= SIZE11_TICK:
+            if official and official_training_complete(state):
                 reached_horizon = True
                 break
             if result.display.get("exhausted") and state.search.exhausted(state.library):
@@ -471,7 +494,7 @@ def run_session(
             print_status(state)
             if snap is not None:
                 print(f"snapshot: {snap}")
-        finished_now = official and reached_horizon and started_tick < SIZE11_TICK
+        finished_now = official and reached_horizon and not started_complete
         if finished_now and not interrupted:
             if report:
                 print()
@@ -497,14 +520,27 @@ def main(argv: list[str] | None = None) -> int:
             print(reason)
             return 2
     if args.ablate:
-        limits = make_limits()
-        report = run_ablation(
-            freeze_tick=args.freeze_tick,
-            budget=args.budget,
-            limits=limits,
-            seed=args.seed,
-            n_controls=args.controls,
-        )
+        store, frozen = load_or_init(state_dir, args.seed)
+        try:
+            if store.exists() and frozen.tick > 0:
+                report = run_ablation(
+                    freeze_tick=frozen.tick,
+                    budget=args.budget,
+                    limits=make_limits(official=args.official),
+                    seed=args.seed,
+                    frozen=frozen,
+                    n_controls=args.controls,
+                )
+            else:
+                report = run_ablation(
+                    freeze_tick=args.freeze_tick,
+                    budget=args.budget,
+                    limits=make_limits(),
+                    seed=args.seed,
+                    n_controls=args.controls,
+                )
+        finally:
+            store.close()
         print(format_report(report))
         return 0
     if args.snapshot:
@@ -533,13 +569,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.confirm:
         store, state = load_or_init(state_dir, args.seed)
         try:
-            if args.official and state.tick < SIZE11_TICK:
+            if args.official and not official_training_complete(state):
                 print(
-                    f"official confirm refused: tick {state.tick} < {SIZE11_TICK} "
-                    "(size-11 training not finished)"
+                    "official confirm refused: G0 size-11 enumerator is not exhausted "
+                    f"(size={state.search.g0.size} max={state.search.g0.max_size} "
+                    f"emitted={state.search.g0_emitted})"
                 )
                 return 2
-            report = evaluate_holdout(state, limits=make_limits(), seed=args.seed)
+            terms = select_holdout()
+            leak = holdout_overlap(state.archive, terms)
+            if args.official and leak["any_overlap"] > 0:
+                print(
+                    "official confirm refused: holdout leakage "
+                    f"candidates={leak['candidate_overlap']} applied={leak['applied_overlap']}"
+                )
+                return 2
+            report = evaluate_holdout(
+                state, limits=make_limits(), seed=args.seed, n_controls=args.controls
+            )
         finally:
             store.close()
         print(format_confirm(report))

@@ -9,10 +9,15 @@ from cognition.abstraction import archive_dl
 from cognition.ablation import library_random_matched, library_rejected_matched, library_shuffled
 from cognition.behavior import PROBE_GROUPS, apply_args, classify_outcome
 from cognition.evolution import cognitive_step
-from cognition.holdout import select_holdout
+from cognition.holdout import holdout_overlap, select_holdout
 from cognition.library import Library
 from cognition.predictor import Predictor
-from cognition.protocol import HOLDOUT_N, PROTOCOL_VERSION, SIZE11_TICK
+from cognition.protocol import (
+    HOLDOUT_CONTROL_REPLICATES,
+    HOLDOUT_N,
+    PROTOCOL_VERSION,
+    official_training_complete,
+)
 from cognition.state import CognitiveState
 from core.limits import Limits
 from core.reducer import reduce_term
@@ -72,6 +77,14 @@ class ConfirmReport:
     prequential_majority_bits: float
     training_complete: bool
     leave_one_out: list[dict] | None = None
+    candidate_overlap: int = 0
+    applied_overlap: int = 0
+    random_mean: float = 0.0
+    random_std: float = 0.0
+    rejected_mean: float = 0.0
+    rejected_std: float = 0.0
+    n_controls: int = 1
+    confirm_detail: list[dict] | None = None
 
 
 def evaluate_future(
@@ -152,6 +165,7 @@ def evaluate_holdout(
     frozen: CognitiveState,
     limits: Limits | None = None,
     seed: int = 0,
+    n_controls: int = HOLDOUT_CONTROL_REPLICATES,
 ) -> ConfirmReport:
     """Primary confirmation: predeclared size-13 sample. Does not mutate frozen."""
     limits = limits or Limits()
@@ -161,22 +175,25 @@ def evaluate_holdout(
     pred_preq = copy.deepcopy(frozen.predictor)
     lookup = frozen.library.lookup
     terms = select_holdout()
+    overlap = holdout_overlap(frozen.archive, terms)
     behaviors = []
+    detail: list[dict] = []
     for i, program in enumerate(terms):
-        behaviors.extend(
-            _probe_once(
-                program,
-                lookup,
-                limits,
-                tick=frozen.tick + 1 + i,
-                pred_frozen=pred_frozen,
-                pred_preq=pred_preq,
-                pred_raw=pred_raw,
-                library=frozen.library,
-            )
+        probed = _probe_once(
+            program,
+            lookup,
+            limits,
+            tick=frozen.tick + 1 + i,
+            pred_frozen=pred_frozen,
+            pred_preq=pred_preq,
+            pred_raw=pred_raw,
+            library=frozen.library,
         )
+        behaviors.extend(probed)
+        detail.append(_program_detail(program, probed, frozen, seed))
     outcomes = [b.outcome for b in behaviors if b.steps > 0]
     dls = _h1_dls(outcomes, frozen, seed)
+    rnd, rej = _control_distribution(outcomes, frozen, seed, max(1, n_controls))
     computed = [b for b in behaviors if b.computed]
     return ConfirmReport(
         protocol=PROTOCOL_VERSION,
@@ -202,8 +219,16 @@ def evaluate_holdout(
         prequential_bits=pred_preq.log_loss_bits - frozen.predictor.log_loss_bits,
         prequential_majority_bits=pred_preq.baseline_log_loss_bits
         - frozen.predictor.baseline_log_loss_bits,
-        training_complete=frozen.tick >= SIZE11_TICK,
+        training_complete=official_training_complete(frozen),
         leave_one_out=leave_one_out_attribution(outcomes, frozen.library),
+        candidate_overlap=overlap["candidate_overlap"],
+        applied_overlap=overlap["applied_overlap"],
+        random_mean=rnd[0],
+        random_std=rnd[1],
+        rejected_mean=rej[0],
+        rejected_std=rej[1],
+        n_controls=max(1, n_controls),
+        confirm_detail=detail,
     )
 
 
@@ -232,6 +257,57 @@ def leave_one_out_attribution(outcomes: list, library: Library) -> list[dict]:
         )
     rows.sort(key=lambda r: (-int(r["delta"]), r["id"]))
     return rows
+
+
+def _program_detail(program, probed: list, frozen: CognitiveState, seed: int) -> dict:
+    outcomes = [b.outcome for b in probed if b.steps > 0]
+    dls = _h1_dls(outcomes, frozen, seed)
+    return {
+        "program": pretty_term(program),
+        "n_outcomes": len(outcomes),
+        "dl_y": dls["y"],
+        "dl_real": dls["real"],
+        "dl_empty": dls["empty"],
+        "dl_random": dls["random"],
+        "dl_rejected": dls["rejected"],
+        "delta_real": dls["y"] - dls["real"],
+        "delta_rejected": dls["rejected"] - dls["real"],
+    }
+
+
+def _control_distribution(
+    outcomes: list,
+    frozen: CognitiveState,
+    seed: int,
+    n: int,
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    randoms: list[int] = []
+    rejecteds: list[int] = []
+    for i in range(n):
+        randoms.append(
+            archive_dl(outcomes, library_random_matched(frozen.library, seed + 100 + i))
+            if outcomes
+            else 0
+        )
+        rejecteds.append(
+            archive_dl(
+                outcomes,
+                library_rejected_matched(frozen.library, frozen.probation_log, seed + 200 + i),
+            )
+            if outcomes
+            else 0
+        )
+    return (_mean_std(randoms), _mean_std(rejecteds))
+
+
+def _mean_std(xs: list[int]) -> tuple[float, float]:
+    if not xs:
+        return 0.0, 0.0
+    mean = sum(xs) / len(xs)
+    if len(xs) == 1:
+        return mean, 0.0
+    var = sum((x - mean) ** 2 for x in xs) / len(xs)
+    return mean, var ** 0.5
 
 
 def _h1_dls(outcomes, frozen: CognitiveState, seed: int) -> dict[str, int]:
@@ -342,18 +418,21 @@ def format_eval(report: EvalReport) -> str:
 
 
 def format_confirm(report: ConfirmReport) -> str:
-    ready = "ready" if report.training_complete else f"incomplete (tick {report.freeze_tick} < {SIZE11_TICK})"
+    ready = "ready" if report.training_complete else "incomplete (official G0 size-11 not exhausted)"
     lines = [
         f"confirm protocol={report.protocol} commit={report.source_commit} "
         f"dirty={report.dirty} config={report.config_hash[:12]} "
         f"freeze={report.freeze_tick} holdout={report.holdout_n} "
         f"promoted={report.promoted} training={ready}",
+        f"holdout overlap: candidates={report.candidate_overlap} applied={report.applied_overlap}",
         "H1 compression (size-13 holdout; shuffled is not a primary null)",
         f"  DL(Y_13)           {report.dl_y}",
         f"  DL(Y|L_real)       {report.dl_y_given_l}",
         f"  DL(Y|empty)        {report.dl_y_given_empty}",
         f"  DL(Y|random)       {report.dl_y_given_random}",
         f"  DL(Y|rejected)     {report.dl_y_given_rejected}",
+        f"  random n={report.n_controls} mean={report.random_mean:.2f}±{report.random_std:.2f}",
+        f"  rejected n={report.n_controls} mean={report.rejected_mean:.2f}±{report.rejected_std:.2f}",
         "H3 prediction",
         f"  CL frozen compressed {report.frozen_bits:.2f}  (majority {report.frozen_majority_bits:.2f})",
         f"  CL frozen raw SK     {report.frozen_raw_bits:.2f}  (majority {report.frozen_raw_majority_bits:.2f})",

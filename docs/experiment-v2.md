@@ -1,6 +1,6 @@
 # Experiment v2
 
-Official protocol. Do not change learner parameters during the size-11 training run.
+Historical developmental protocol. Official claims now use [`experiment-v3.md`](experiment-v3.md). Do not rewrite v2 snapshot provenance.
 
 This supersedes `experiment-v1` as the claim-making protocol. v1 remains a historical document. Ticks 0–1000 (and later development trajectories) are **not** confirmatory evidence: those G0 outcomes were inspected while the methodology was still moving.
 

@@ -149,11 +149,12 @@ def library_rejected_matched(
         if pick is None:
             continue
         used.add(pick.id)
+        expanded = expand_references(pick.definition, library.lookup)
         name = trial.allocate_id()
         trial.install(
             Abstraction(
                 id=name,
-                definition=pick.definition,
+                definition=expanded,
                 parents=(),
                 discovery_tick=pick.proposal_tick,
                 discovery_context="rejected-matched",

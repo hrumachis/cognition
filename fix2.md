@@ -1,305 +1,315 @@
-Yes. I double-checked the repository, and the situation is better than the quoted Codex report because the staged methodological fixes have now been committed.
+I checked the pushed code, the tick-2874 snapshot, and your terminal log. The result is more encouraging than the terminal’s training=incomplete label suggests, but I found several protocol/tooling issues that should be fixed before the next claim-making run.
 
-The current main head I can see is e7a0a3a, not 0e78963. That commit includes the pre-cutoff proposal filtering, distinct-helpful-program criterion, fixed predictor codebook, immutable evaluation helper, and regression tests. I cannot independently reproduce Codex's local “99 tests pass” or the 804/900 and 17/34 runtime results through GitHub; there are currently no GitHub status checks attached to that commit.
+What the run actually completed
 
-What Codex is right about
+The run did finish the entire size≤11 G0 enumeration.
 
-The provenance issue is partially fixed, but not fully. Results now record a source commit, but source_commit() simply reads .git/HEAD. It does not detect uncommitted modifications or record the actual experimental configuration. So a dirty working tree could still say:
+The protocol currently assumes SIZE11_TICK = 3238, because there are 3,238 raw SK terms through size 11. But a cognitive tick is not the same thing as an enumerator slot. Archive.seen_keys() includes not only previously generated candidates but also programs encountered as behavioral probes. When G0 reaches one of those later, it skips it rather than emitting another tick.
 
-commit=e7a0a3a
+Your final state has G0 at size=12,index=0, with the official maximum set to 11, so it has walked through the entire size-11 bucket. The run emitted 2,873 programs. Therefore:
 
-even though the executable code differs from that commit.
+3238−2873=365
 
-The shuffled control criticism is also basically correct. library_shuffled() takes the same learned definitions and redistributes them among macro identities. For compression, that does not meaningfully destroy the learned dictionary content, so it is a poor negative control for:
+raw G0 terms had already been encountered through probes and were skipped.
 
-DL(Y
-future
-	​
+So 2874 is effectively the completion point of this run: 2,873 emitted candidate ticks plus the final exhausted tick.
 
-∣L).
+The code currently has an inconsistency here. Generator exhaustion sets reached_horizon=True and triggers automatic confirmation, while evaluate_holdout() and manual --official --confirm still call training incomplete until tick >= 3238. That's why your program both said “horizon reached” and then printed “training=incomplete.”
 
-I would not necessarily delete shuffled entirely—it has some value as an ordering/name-association diagnostic for G1—but I would remove it from the primary H1 compression hypothesis.
+That should be fixed.
 
-And Codex is absolutely right about the word confirmatory. The current protocol document still says “Frozen confirmatory protocol,” then proposes resetting and running 0→3238. But resetting a deterministic generator does not make previously examined G0 outcomes unseen. We have already used early trajectories to make methodology decisions.
+Scientific result #1: abstraction transfer looks positive
 
-So ticks 0–1000—and realistically a substantial portion beyond that from previous development runs—are now development data.
+On the size-13 confirmation set:
 
-There is one additional issue I would fix: evaluate.py calls these:
-
-novel_computed
-novel_nontrivial
-
-but it currently counts all computed future behaviors; it does not subtract behaviors already present at the freeze point. Either calculate actual novelty or rename those fields.
-
-The good scientific signal
-
-The reported developmental result:
-
-DL(Y
-future
-	​
-
-∣L
-learned
-	​
-
-)=804
-
-versus
-
-DL(Y
-future
-	​
-
-∣L
-empty/random
-	​
-
-)=900
-
-is encouraging.
-
-That's
-
-900
-900−804
-	​
-
-≈10.7%
-
-less description length on future outcomes.
-
-And the fact that only 2 of roughly 100 probation starts survived by tick 1000 is also healthy conceptually. We do not want an abstraction mechanism that accepts everything.
-
-Meanwhile:
-
-G1=17,G0=34
-
-novel nontrivial computations over the same 29-candidate budget says something different:
-
-The learned representations may have predictive/compressive utility, while the current handcrafted strategy for using them is still bad.
-
-That separation would actually be a useful scientific result:
-
-abstraction works
-
-⇒current strategy works
-	​
-
-
-which matches the architecture we've been discussing.
-
-What I recommend doing next
-Freeze one final protocol revision before another serious run. Call it experiment-v2 or experiment-v1.1; don't keep silently modifying experiment-v1. Keep the actual learner parameters unchanged: W=20, τ=2, two helpful source programs, MIN_OCCURRENCES=4, MIN_DL_GAIN=2, size ≥5. The proposal-starvation and context fixes are methodological corrections, not parameters we should continue tuning. The fixed predictor codebook is now implemented correctly: the first observation gets a genuine nonzero prior cost.
-Make experimental provenance impossible to fake accidentally. Every report should contain full 40-character Git SHA, dirty=true/false, protocol version, seed, complete limits/configuration, and a SHA-256 hash of the canonical configuration. Add something like --official that refuses to run if the working tree is dirty. A clean commit plus configuration hash is much stronger than today's seven-character HEAD string.
-
-Redesign the controls. For H1 compression, I would use:
-
-L
+DL(Y)=4056
+DL(Y∣L
 real
 	​
 
-,L
-empty
+)=3808.
+
+That's a reduction of:
+
+4056
+4056−3808
 	​
 
-,L
-random-size-matched
+=6.11%.
+
+Random and empty libraries get no compression:
+
+4056.
+
+More interestingly, the matched rejected library gets:
+
+3872.
+
+So historically plausible but rejected abstractions already capture about 4.54% compression, while the promoted library gets 6.11%.
+
+The promoted library therefore improves over the rejected control by another:
+
+3872−3808=64
+
+symbols.
+
+That's the comparison I care about much more than real versus empty.
+
+So the current developmental evidence says:
+
+future selection appears to add value beyond historical MDL alone
 	​
 
-,L
-rejected-matched
-	​
 
-.
+but not by a huge margin yet.
 
-The last one is particularly valuable: construct a library from candidates that looked historically plausible but failed probation, matched as closely as possible by definition size and perhaps historical occurrence count. Then the question becomes:
+Almost all of that gain comes from A0001
 
-Are promoted abstractions better on unseen data than equally plausible abstractions that failed future selection?
+Leave-one-out gives:
 
-Keep shuffled only as a secondary G1/order diagnostic, not as a primary compression null.
+A0001:Δ=216
+A0008:Δ=32.
 
-Create a genuinely unseen confirmatory test. This is the most important change. Train the official learner through tick 3238, which exhausts all terms through size 11. Then do the primary confirmatory evaluation on a predeclared sample of size-13 programs, whose reduction outcomes have never been inspected during development. For example, before running anything, commit a deterministic rule selecting 512 of the 16,896 size-13 terms—e.g. the 512 smallest SHA-256 hashes under a fixed committed salt. Do not reduce or manually inspect them before the protocol is frozen.
+Those exactly sum to the 248-symbol advantage over empty.
 
-That gives:
+Thus A0001 accounts for:
 
-training
-size≤11
-	​
+216/248≈87.1%
 
-	​
+of the learned library's holdout compression.
 
-⟶
-never-seen confirmation
-size=13
-	​
+A0001 also accumulated 148 natural future reuses during training, while A0008 accumulated only 3.
 
-	​
+So we have strong evidence for:
 
-.
+one highly reusable learned pattern
 
-That's considerably stronger than “reset and replay the same first 1000 deterministic examples.”
+and weaker evidence for:
 
-Separate training diagnostics from confirmatory evidence. At ticks 500, 1000, 2000 and 3238, continue saving status, probation rates, compression curves and predictor curves. Those are useful diagnostics. But label them development/training trajectory, not confirmatory tests. The primary claims come from the untouched size-13 holdout after the methodology is frozen.
+a growing general abstraction system.
 
-Make the confirmatory hypotheses very explicit. I would use:
+The run started 287 probations, failed 283, promoted only 2, and left 2 unfinished.
 
-H
+That's about a 0.7% promotion rate.
+
+I would not loosen that threshold. The rejection system is doing its job.
+
+But there is still no hierarchical abstraction:
+
+max depth=1.
+
+So we have not yet demonstrated:
+
+A
 1
 	​
 
-:DL(Y
-13
-	​
-
-∣L
-real
-	​
-
-)<DL(Y
-13
-	​
-
-∣L
-controls
-	​
-
-)
-
-for abstraction transfer;
-
-H
+→A
 2
 	​
 
-:Eff(G1
-real
+(A
+1
 	​
 
-)>Eff(G1
-controls
-	​
-
-)
-
-and separately compare G1
-real
-	​
-
- against G0 for practical search efficiency; and
-
-H
+)→A
 3
 	​
 
-:CL
-predictor
+(A
+2
 	​
 
-(Y
-13
+,…).
+
+That remains a major target.
+
+Scientific result #2: prediction learning is strong
+
+Training ended at:
+
+1.274 bits/observation
+
+versus majority:
+
+1.933.
+
+That's a roughly 34% reduction in predictive codelength. Coverage is 99.6%.
+
+On the size-13 holdout:
+
+CL
+frozen,compressed
 	​
 
-)<CL
-baseline
+=813.58
+
+versus majority:
+
+1234.84.
+
+That's strong predictive transfer.
+
+But there is a very important result hiding immediately below it:
+
+CL
+frozen,rawSK
 	​
 
-(Y
-13
+=806.33.
+
+The raw SK predictor actually beats the abstraction-compressed predictor by 7.25 bits.
+
+So:
+
+the predictor learned strongly
 	​
 
-)
 
-for predictive generalization.
+but:
 
-For H2, continue reporting both:
-
-candidate
-novel nontrivial
+the learned macros did not improve prediction
 	​
+
+
+on this holdout.
+
+That's an important distinction for the future logic-core architecture.
+
+The predictor's success currently comes mainly from its structural inductive bias—head/arity regularity—not from the learned abstraction library.
+
+I would split the future hypothesis into:
+
+H
+3a
+	​
+
+:learned predictor beats trivial predictor
 
 and
-reduction steps
-novel nontrivial
+
+H
+3b
 	​
 
-.
+:learned abstractions improve the predictor.
 
-For prediction, add a frozen-model evaluation. The current --eval clone continues allowing the predictor to learn as the evaluation block progresses. That's useful prequential adaptation, but it mixes transfer with additional learning. I would report both:
+Current developmental evidence says:
 
-CL
-frozen predictor
+H
+3a
 	​
 
-
-on size-13 outcomes with no parameter/count updates, and
-
-CL
-prequential
+:yes
+H
+3b
 	​
 
+:no / slightly negative.
 
-where it is allowed to adapt. The frozen score is the cleaner test of what was actually learned during size ≤11 training.
+That is highly useful information.
 
-Fix the small evaluation bookkeeping issue, so “novel computed” really means not previously observed, or rename it simply to “computed.” The ablation already performs genuine novelty subtraction; the new standalone evaluator currently doesn't.
+One thing we must check before trusting the size-13 confirmation
 
-Run tests, make one clean protocol commit, tag it, and then stop changing methodology. Something like:
+Even though G0 itself stopped at size 11, the training probes apply arguments S and K at arities 1–3.
 
-experiment-v2-freeze
+A size-11 candidate probed as:
 
-Then reset the runtime state and execute the complete size-11 training run. Any optimization after that must be proven semantics-preserving; no threshold/probe/search-rule changes during the official run.
+PS
 
-How I would interpret the eventual outcomes
+is itself a size-13 program.
 
-This gives us a very useful decision tree.
+Therefore some of the 512 supposedly unseen size-13 holdout programs could conceivably have appeared during training as behavior.applied, even though they were never generated directly by G0.
+
+We need one explicit diagnostic:
+
+N
+overlap
+	​
+
+=∣H
+13
+	​
+
+∩{training behavior.applied}∣.
+
+The archive already stores hashes of applied behaviors, so this is easy.
 
 If:
 
-H
-1
+N
+overlap
 	​
 
- fails
+=0,
 
-then the abstraction mechanism itself isn't producing transferable representations, so strategy learning is premature.
+great—the confirmation is genuinely clean in that respect.
 
 If:
 
-H
-1
+N
+overlap
 	​
 
- succeeds,H
-2
+>0,
+
+the current holdout has leakage and this result becomes developmental evidence only.
+
+I would make official confirmation refuse to run if overlap > 0.
+
+Provenance also needs one cleanup
+
+dirty=true at the end does not necessarily mean the source code was dirty when the official run began. --official checks the tree before running and refuses a dirty tree. During the run, snapshot files themselves are created under the repository, so they subsequently make Git dirty. The history even shows tick 500 originally recorded dirty=false, while later snapshots recorded dirty=true.
+
+So this is primarily a provenance-design problem.
+
+More importantly, commit e9ee554 rewrote historical snapshot source_commit fields from 149ff15... to later 0b2c281.... Don't rewrite experiment provenance after the fact. A snapshot should record what produced it permanently.
+
+Also, the terminal's config hash differs from the snapshot because print_status() uses ordinary/default limits even during an official run, while the actual snapshot correctly records max_generated_size=11.
+
+The snapshot manifest is the more authoritative one.
+
+What I would do next
+Freeze this result as developmental v2 evidence. Don't extend this state and don't rerun the same size-13 holdout repeatedly. The key findings are already valuable: ~6.1% holdout compression, strong prediction, no hierarchical abstraction, and abstractions do not improve prediction features yet.
+Fix training completion semantics without touching learner thresholds. Replace tick >= 3238 with one canonical predicate such as “official G0 max size is 11 and the G0 enumerator is exhausted.” Rename SIZE11_TICK to something like SIZE11_RAW_TERM_COUNT=3238. Track g0_scanned, g0_emitted, and g0_skipped_seen separately. For this run those would conceptually be 3238 / 2873 / 365. Automatic confirmation and manual --confirm must use exactly the same predicate.
+Add holdout-leakage auditing. Before confirmation, calculate direct candidate overlap and behavioral-applied overlap with all 512 holdout programs. Refuse official confirmation if either is nonzero. Since this v2 holdout has now been inspected, the next official run should use a new preregistered salt—preferably select size-13 terms from the subset that cannot be generated by the fixed size≤11 probe grammar.
+Fix provenance. Capture immutable run_commit, run_config_hash, and dirty_at_start once when the official run starts and persist them. Keep separate dirty_now/snapshot metadata if desired. Never mutate old source_commit values. Also make status printing use the actual run limits instead of default limits.
+Strengthen the controls and statistics. library_rejected_matched() currently copies rejected definitions directly; if a rejected candidate contains references to promoted macros, those references can become dangling or accidentally point to unrelated control names. Primitive-expand rejected definitions before constructing the control. Then evaluate many random/rejected matched control libraries, not one. Export a confirm_detail.csv with per-holdout-program DL differences so we can calculate paired uncertainty intervals instead of relying only on aggregate 4056/3808 totals.
+Run H2 from the exact frozen snapshot. The current CLI --ablate reconstructs a warmup rather than loading the exact official checkpoint. Add an exact-state ablation mode and compare G0, G1(real), G1(random), and G1(rejected) from this frozen library. After that, the decision becomes clear: if H1 stays positive but H2 fails, stop hand-designing more G1 schedules and build the first learned strategy selector. If H1 weakens against better controls, improve the abstraction representation first.
+Architecture implication
+
+The most interesting conclusion from this run is:
+
+Prediction works+one abstraction transfers strongly−hierarchical abstraction−abstraction-enhanced prediction
 	​
 
- fails,
 
-then we have learned useful representations but not useful search strategy. Given your reported 804-vs-900 compression and 17-vs-34 G1 result, this is currently the most interesting possibility.
+So I would not spend the next iteration adjusting probation thresholds.
 
-Then the next research target becomes:
+The next abstraction upgrade should eventually move beyond exact repeated subtrees toward things like parameterized patterns, semantic equivalence/rewrite rules, or anti-unification. Exact chunk naming seems to have found A0001 quickly and then largely saturated.
 
-learn how to use abstractions for exploration
+And for prediction, rather than forcing compressed features, build a small mixture of experts:
+
+P(y)=w
+raw
 	​
 
-
-rather than manually expanding G1.
-
-If:
-
-H
-1
+P
+rawSK
 	​
 
-,H
-2
+(y)+w
+abstract
 	​
 
-,H
-3
+P
+macro
 	​
 
+(y),
 
-all succeed on untouched size-13 data, that would be the first result I would regard as genuinely important: past computation produced learned structure that both predicts/compresses new computations and can improve what the system chooses to explore.
+with weights learned prequentially. Then abstractions influence prediction only when they actually reduce codelength.
 
-So my recommendation is: do not do another round of threshold tuning now. Fix provenance, replace the shuffled compression control, define a genuinely unseen size-13 holdout, add frozen predictor evaluation and correct the novelty labels. Then freeze that commit and run the size-11 training → size-13 confirmation experiment.
+That is much closer to how I would want the eventual logic core to operate: new representations compete with existing representations and earn influence through measurable predictive utility, rather than automatically replacing the old representation.
+
+So the immediate priority is: fix the completion/holdout/provenance/evaluation tooling, create experiment-v3, then run one clean size≤11→unseen-size13 test. After that result, we'll know whether the next big engineering step should be richer abstraction or learned strategy.

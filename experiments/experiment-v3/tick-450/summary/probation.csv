@@ -1,0 +1,3 @@
+id,definition,definition_size,proposal_tick,historical_dl_gain,historical_occurrences,behaviors_seen,future_dl_saving,future_gains,score,cost,helpful_uses,helpful_programs,helpful_contexts,base_version,behavior_class
+A0044,S (S S) S,7,440,45.0,9,11,0.0,0 0 0 0 0 0 0 0 0 0 0,-9.0,9,0,0,,2,stuck
+A0045,K (S (S K)),7,450,39.0,8,0,0.0,,-9.0,9,0,0,,2,stuck

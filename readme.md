@@ -45,7 +45,7 @@ Event hierarchy:
 | Weak success | Discovery efficiency stays roughly constant |
 | Strong result | Earlier abstractions make later ones cheaper to find |
 
-Official claims follow [`docs/experiment-v2.md`](docs/experiment-v2.md). Training 0→3238 (size ≤ 11) is a **development trajectory**. Confirmation is a predeclared sample of 512 size-13 terms that are not reduced until that training finishes.
+Official claims follow [`docs/experiment-v3.md`](docs/experiment-v3.md). The v2 size-11 run is developmental evidence only. Training 0→3238 (size ≤ 11) is a **development trajectory**. Confirmation is a predeclared sample of 512 size-13 terms that are not reduced until that training finishes.
 
 Training-diagnostic ablation (G0, G1(real), G1(random), G1(rejected-matched) at a matched candidate budget; G1(shuffled) is a name-order diagnostic only):
 

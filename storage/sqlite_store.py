@@ -205,6 +205,10 @@ class SqliteStateStore:
             ],
         )
         state.heldout = meta.get("heldout", "0") == "1"
+        state.run_commit = str(meta.get("run_commit", "") or "")
+        state.run_config_hash = str(meta.get("run_config_hash", "") or "")
+        if "dirty_at_start" in meta:
+            state.dirty_at_start = meta.get("dirty_at_start") == "1"
         boot = self._load_library("boot", terms)
         if boot.items or boot.next_serial:
             state.library_snapshots = {0: boot}
@@ -452,6 +456,11 @@ class SqliteStateStore:
             "heldout": "1" if state.heldout else "0",
             "source_commit": source_commit(),
             "protocol": PROTOCOL_VERSION,
+            "run_commit": state.run_commit,
+            "run_config_hash": state.run_config_hash,
+            "dirty_at_start": (
+                "" if state.dirty_at_start is None else ("1" if state.dirty_at_start else "0")
+            ),
         }
         if limits is not None:
             prov = collect_provenance(limits, state.seed)

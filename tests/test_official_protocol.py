@@ -7,17 +7,42 @@ from pathlib import Path
 from tests.helpers import I_term, S, app
 
 from cognition.evaluate import leave_one_out_attribution
+from cognition.protocol import official_training_complete
 from cognition.library import Abstraction, Library
+from cognition.state import CognitiveState
 from core.limits import OFFICIAL_TRAINING_LIMITS
 from core.term import pretty
 from main import make_limits, run_session
 
 
 class TestOfficialProtocol(unittest.TestCase):
+    def test_enumerator_counts_skipped_seen(self) -> None:
+        from core.generator import SizeEnumerator, pretty_key
+
+        enum = SizeEnumerator(max_size=3)
+        first = enum.next_term(set())
+        self.assertIsNotNone(first)
+        enum2 = SizeEnumerator(max_size=3)
+        again = enum2.next_term({pretty_key(first)})
+        self.assertIsNotNone(again)
+        self.assertGreaterEqual(enum2.scanned, 2)
+        self.assertGreaterEqual(enum2.skipped_seen, 1)
+
     def test_official_limits_cap_g0_at_size_11(self) -> None:
         self.assertEqual(make_limits(official=True).max_generated_size, 11)
         self.assertEqual(OFFICIAL_TRAINING_LIMITS.max_generated_size, 11)
         self.assertEqual(make_limits(official=False).max_generated_size, 13)
+
+    def test_completion_is_exhaustion_not_tick_count(self) -> None:
+        state = CognitiveState()
+        state.search.g0.max_size = 11
+        state.search.g0.size = 12
+        self.assertTrue(official_training_complete(state))
+        state.search.g0.size = 11
+        self.assertFalse(official_training_complete(state))
+        state.search.g0.max_size = 13
+        state.search.g0.size = 14
+        self.assertFalse(official_training_complete(state))
 
     def test_official_session_uses_size_11_enumerator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

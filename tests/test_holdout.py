@@ -5,7 +5,7 @@ from pathlib import Path
 
 from tests.helpers import ROOT
 
-from cognition.holdout import holdout_key, select_holdout, sk_terms_of_size
+from cognition.holdout import holdout_key, holdout_overlap, probe_reachable, select_holdout, sk_terms_of_size
 from cognition.protocol import HOLDOUT_N, HOLDOUT_SIZE
 from core.term import term_size
 
@@ -31,8 +31,36 @@ class TestHoldout(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(keys, sorted(keys))
 
+    def test_v3_holdout_excludes_probe_reachable_size13(self) -> None:
+        picked = select_holdout()
+        self.assertEqual(len(picked), HOLDOUT_N)
+        self.assertTrue(all(not probe_reachable(t) for t in picked))
+
     def test_small_size_selector_picks_lowest_hashes(self) -> None:
         terms = sk_terms_of_size(5)
-        picked = select_holdout(n=3, size=5)
+        picked = select_holdout(n=3, size=5, exclude_probe_reachable=False)
         ranked = sorted(terms, key=holdout_key)
         self.assertEqual([holdout_key(t) for t in picked], [holdout_key(t) for t in ranked[:3]])
+
+    def test_overlap_detects_applied_holdout_program(self) -> None:
+        from cognition.behavior import Behavior
+        from cognition.state import Archive
+
+        hold = select_holdout(n=4)
+        arch = Archive()
+        arch.add_behavior(
+            Behavior(
+                program=hold[0],
+                args=(),
+                applied=hold[0],
+                outcome=hold[0],
+                status="NORMAL",
+                steps=1,
+                tick=1,
+                behavior_class="stuck",
+            )
+        )
+        leak = holdout_overlap(arch, hold)
+        self.assertEqual(leak["applied_overlap"], 1)
+        self.assertEqual(leak["candidate_overlap"], 0)
+        self.assertEqual(leak["any_overlap"], 1)

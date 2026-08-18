@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 
-from cognition.protocol import HOLDOUT_N, HOLDOUT_SALT, HOLDOUT_SIZE
+from cognition.protocol import HOLDOUT_N, HOLDOUT_SALT, HOLDOUT_SIZE, OFFICIAL_G0_MAX_SIZE
 from core.generator import pretty_key
-from core.term import Apply, Atom, Term
+from core.term import Apply, Atom, Term, term_size
 
 
 def sk_terms_of_size(n: int) -> list[Term]:
@@ -33,6 +33,27 @@ def sk_terms_of_size(n: int) -> list[Term]:
     return by_size.get(n, [])
 
 
+def probe_reachable(term: Term, max_prog_size: int = OFFICIAL_G0_MAX_SIZE) -> bool:
+    """True if term is P applied to 1–3 {S,K} args with |P| ≤ max_prog_size.
+
+    Those programs can appear as training behavior.applied even when G0
+    never emits size 13.
+    """
+    cur = term
+    peeled = 0
+    while (
+        peeled < 3
+        and isinstance(cur, Apply)
+        and isinstance(cur.arg, Atom)
+        and cur.arg.name in {"S", "K"}
+    ):
+        cur = cur.func
+        peeled += 1
+        if peeled >= 1 and term_size(cur) <= max_prog_size:
+            return True
+    return False
+
+
 def holdout_key(term: Term, salt: str = HOLDOUT_SALT) -> str:
     payload = f"{salt}\n{pretty_key(term)}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -42,7 +63,26 @@ def select_holdout(
     n: int = HOLDOUT_N,
     size: int = HOLDOUT_SIZE,
     salt: str = HOLDOUT_SALT,
+    exclude_probe_reachable: bool = True,
 ) -> list[Term]:
     """Return ``n`` size-``size`` terms with the smallest committed hashes."""
-    ranked = sorted(sk_terms_of_size(size), key=lambda t: holdout_key(t, salt))
+    pool = sk_terms_of_size(size)
+    if exclude_probe_reachable:
+        pool = [t for t in pool if not probe_reachable(t)]
+    ranked = sorted(pool, key=lambda t: holdout_key(t, salt))
     return ranked[:n]
+
+
+def holdout_overlap(archive, holdout: list[Term]) -> dict[str, int]:
+    """Count holdout programs already seen as candidates or applied probes."""
+    keys = {pretty_key(t) for t in holdout}
+    candidates = {pretty_key(e.term) for e in archive.entries.values()}
+    applied = {pretty_key(b.applied) for b in archive.behaviors}
+    cand_hit = keys & candidates
+    app_hit = keys & applied
+    return {
+        "holdout_n": len(keys),
+        "candidate_overlap": len(cand_hit),
+        "applied_overlap": len(app_hit),
+        "any_overlap": len(cand_hit | app_hit),
+    }

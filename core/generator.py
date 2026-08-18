@@ -29,6 +29,8 @@ class SizeEnumerator:
     max_size: int = 13
     size: int = 1
     index: int = 0
+    scanned: int = 0
+    skipped_seen: int = 0
     _by_size: dict[int, list[Term]] = field(default_factory=dict, repr=False)
     _built_for: tuple[str, ...] | None = field(default=None, repr=False)
 
@@ -47,6 +49,8 @@ class SizeEnumerator:
             "max_size": self.max_size,
             "size": self.size,
             "index": self.index,
+            "scanned": self.scanned,
+            "skipped_seen": self.skipped_seen,
         }
 
     @classmethod
@@ -56,6 +60,8 @@ class SizeEnumerator:
             max_size=int(data.get("max_size", 13)),
             size=int(data.get("size", 1)),
             index=int(data.get("index", 0)),
+            scanned=int(data.get("scanned", 0)),
+            skipped_seen=int(data.get("skipped_seen", 0)),
         )
         return enum
 
@@ -67,9 +73,11 @@ class SizeEnumerator:
             while self.index < len(bucket):
                 term = bucket[self.index]
                 self.index += 1
+                self.scanned += 1
                 key = _term_key(term)
                 if key not in seen:
                     return term
+                self.skipped_seen += 1
             self.size += 1
             self.index = 0
         return None

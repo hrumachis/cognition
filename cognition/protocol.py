@@ -1,22 +1,34 @@
 """Experiment protocol identifiers.
 
-v1 is historical. Official claims use experiment-v2.
+v1/v2 are historical. Official claims use experiment-v3.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-PROTOCOL_VERSION = "experiment-v2"
-# Tick that finishes the size-ordered {S,K} enumerator through size 11.
-SIZE11_TICK = 3238
-# Training-trajectory diagnostics only — not confirmatory evidence.
-EVAL_POINTS = (500, 1000, 2000, SIZE11_TICK)
+PROTOCOL_VERSION = "experiment-v3"
+# Number of raw {S,K} terms through size 11. Not equal to emitted ticks:
+# probe-applied programs can already be in seen_keys and are skipped.
+SIZE11_RAW_TERM_COUNT = 3238
+SIZE11_TICK = SIZE11_RAW_TERM_COUNT  # historical alias
+OFFICIAL_G0_MAX_SIZE = 11
+# Training-trajectory diagnostics. Completion snapshot is separate.
+EVAL_POINTS = (500, 1000, 2000)
 
-# Predeclared unseen confirmation: 512 of the 16,896 size-13 SK terms.
+# v2 holdout was inspected during development. v3 uses a new salt and
+# excludes size-13 terms reachable by probing a size≤11 G0 program.
 HOLDOUT_SIZE = 13
 HOLDOUT_N = 512
-HOLDOUT_SALT = "experiment-v2-size13-holdout-v1"
+HOLDOUT_SALT_V2 = "experiment-v2-size13-holdout-v1"
+HOLDOUT_SALT = "experiment-v3-size13-holdout-v1"
+HOLDOUT_CONTROL_REPLICATES = 20
+
+
+def official_training_complete(state) -> bool:
+    """True iff official G0 (max size 11) has walked every remaining term."""
+    g0 = state.search.g0
+    return int(getattr(g0, "max_size", 0)) == OFFICIAL_G0_MAX_SIZE and bool(g0.exhausted())
 
 
 def source_commit() -> str:

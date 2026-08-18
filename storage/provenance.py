@@ -12,8 +12,9 @@ from cognition.protocol import (
     HOLDOUT_N,
     HOLDOUT_SALT,
     HOLDOUT_SIZE,
+    OFFICIAL_G0_MAX_SIZE,
     PROTOCOL_VERSION,
-    SIZE11_TICK,
+    SIZE11_RAW_TERM_COUNT,
 )
 from core.limits import (
     BIND_COST,
@@ -83,8 +84,8 @@ def canonical_config(limits: Limits, seed: int) -> dict:
     return {
         "protocol": PROTOCOL_VERSION,
         "seed": int(seed),
-        "size11_tick": SIZE11_TICK,
-        "official_training_max_size": 11,
+        "size11_raw_term_count": SIZE11_RAW_TERM_COUNT,
+        "official_training_max_size": OFFICIAL_G0_MAX_SIZE,
         "holdout_size": HOLDOUT_SIZE,
         "holdout_n": HOLDOUT_N,
         "holdout_salt": HOLDOUT_SALT,

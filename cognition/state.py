@@ -362,6 +362,9 @@ class CognitiveState:
     library_snapshots: dict[int, Library] = field(default_factory=dict)
     prev_library: Library | None = None
     heldout: bool = False
+    run_commit: str = ""
+    run_config_hash: str = ""
+    dirty_at_start: bool | None = None
 
     def __post_init__(self) -> None:
         if not self.history:
