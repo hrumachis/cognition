@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from core.schema import is_schema_pattern, replace_schema
 from core.term import Reference, Term, referenced_names, replace_subterm, term_size
 
 STATUS_PROBATION = "probation"
@@ -310,26 +311,44 @@ class Library:
             reverse=True,
         )
 
-    def compress(self, term: Term) -> Term:
+    def compress(self, term: Term, *, only_schemas: bool = False, only_exact: bool = False) -> Term:
         """Greedy largest-first replacement of definitions by references."""
+        if only_schemas or only_exact:
+            return self._compress_filtered(term, only_schemas=only_schemas, only_exact=only_exact)
         cached = self._compress_cache.get(term)
         if cached is not None:
             return cached
+        current = self._compress_filtered(term)
+        self._compress_cache[term] = current
+        return current
+
+    def _compress_filtered(
+        self,
+        term: Term,
+        *,
+        only_schemas: bool = False,
+        only_exact: bool = False,
+    ) -> Term:
         current = term
         active = self.by_size_desc()
+        if only_schemas:
+            active = [a for a in active if is_schema_pattern(a.definition)]
+        elif only_exact:
+            active = [a for a in active if not is_schema_pattern(a.definition)]
         if not active:
-            self._compress_cache[term] = current
             return current
         for _ in range(1 + len(active)):
             changed = False
             for abstr in active:
-                nxt = replace_subterm(current, abstr.definition, Reference(abstr.id))
+                if is_schema_pattern(abstr.definition):
+                    nxt = replace_schema(current, abstr.definition, abstr.id)
+                else:
+                    nxt = replace_subterm(current, abstr.definition, Reference(abstr.id))
                 if nxt != current:
                     current = nxt
                     changed = True
             if not changed:
                 break
-        self._compress_cache[term] = current
         return current
 
     def transfer_hits(

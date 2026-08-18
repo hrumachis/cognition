@@ -127,10 +127,14 @@ def replace_subterm(term: Term, target: Term, replacement: Term) -> Term:
 
 
 def referenced_names(term: Term) -> tuple[str, ...]:
+    from core.schema import is_schema_var
+
     names: list[str] = []
     seen: set[str] = set()
     for sub in subterms(term):
         if isinstance(sub, Reference) and sub.name not in seen:
+            if is_schema_var(sub):
+                continue
             seen.add(sub.name)
             names.append(sub.name)
     return tuple(names)
@@ -143,6 +147,10 @@ def expand_references(term: Term, lookup: Callable[[str], Term | None]) -> Term:
         if isinstance(t, Reference):
             defn = lookup(t.name)
             if defn is None:
+                return t
+            from core.schema import is_schema_pattern
+
+            if is_schema_pattern(defn):
                 return t
             return go(defn)
         if isinstance(t, Apply):

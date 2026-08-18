@@ -167,7 +167,7 @@ def evaluate_holdout(
     seed: int = 0,
     n_controls: int = HOLDOUT_CONTROL_REPLICATES,
 ) -> ConfirmReport:
-    """Primary confirmation: predeclared size-13 sample. Does not mutate frozen."""
+    """Primary confirmation: predeclared size-15 sample. Does not mutate frozen."""
     limits = limits or Limits()
     provenance = collect_provenance(limits, seed)
     pred_frozen = copy.deepcopy(frozen.predictor)
@@ -418,15 +418,15 @@ def format_eval(report: EvalReport) -> str:
 
 
 def format_confirm(report: ConfirmReport) -> str:
-    ready = "ready" if report.training_complete else "incomplete (official G0 size-11 not exhausted)"
+    ready = "ready" if report.training_complete else "incomplete (official G0 size-13 not exhausted)"
     lines = [
         f"confirm protocol={report.protocol} commit={report.source_commit} "
         f"dirty={report.dirty} config={report.config_hash[:12]} "
         f"freeze={report.freeze_tick} holdout={report.holdout_n} "
         f"promoted={report.promoted} training={ready}",
         f"holdout overlap: candidates={report.candidate_overlap} applied={report.applied_overlap}",
-        "H1 compression (size-13 holdout; shuffled is not a primary null)",
-        f"  DL(Y_13)           {report.dl_y}",
+        "H1 compression (size-15 holdout; shuffled is not a primary null)",
+        f"  DL(Y_15)           {report.dl_y}",
         f"  DL(Y|L_real)       {report.dl_y_given_l}",
         f"  DL(Y|empty)        {report.dl_y_given_empty}",
         f"  DL(Y|random)       {report.dl_y_given_random}",

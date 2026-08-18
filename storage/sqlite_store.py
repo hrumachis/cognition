@@ -16,6 +16,7 @@ from pathlib import Path
 from cognition.behavior import Behavior
 from cognition.library import Abstraction, Library
 from cognition.predictor import Predictor
+from cognition.proposal_model import ProposalModel
 from cognition.probation import ProbationCandidate, ProbationTrial, extract_legacy_probation
 from cognition.protocol import PROTOCOL_VERSION, source_commit
 from storage.provenance import collect_provenance
@@ -197,6 +198,7 @@ class SqliteStateStore:
             schema_version=SCHEMA_VERSION,
             library=library,
             predictor=self._load_predictor(),
+            proposal_model=self._load_proposal_model(meta),
             search=Search.restore(json.loads(self._one("search_state")), library),
             stats=Stats.from_obj(json.loads(self._one("stats"))),
             history=[
@@ -461,6 +463,7 @@ class SqliteStateStore:
             "dirty_at_start": (
                 "" if state.dirty_at_start is None else ("1" if state.dirty_at_start else "0")
             ),
+            "proposal_model": json.dumps(state.proposal_model.to_obj(), sort_keys=True),
         }
         if limits is not None:
             prov = collect_provenance(limits, state.seed)
@@ -583,6 +586,15 @@ class SqliteStateStore:
             )
         lib.next_serial = next_serial
         return lib
+
+    def _load_proposal_model(self, meta: dict[str, str]) -> ProposalModel:
+        raw = meta.get("proposal_model")
+        if not raw:
+            return ProposalModel()
+        try:
+            return ProposalModel.from_obj(json.loads(raw))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return ProposalModel()
 
     def _load_predictor(self) -> Predictor:
         blob = self._conn.execute("SELECT blob FROM predictor_blob WHERE id=1").fetchone()

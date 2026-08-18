@@ -1,5 +1,7 @@
 # Experiment v3
 
+Closed. Official claims now use [`experiment-v4.md`](experiment-v4.md). Do not rewrite v3 snapshot provenance.
+
 Official protocol after the v2 developmental size-11 run. Learner thresholds are unchanged.
 
 v2 confirmation used a holdout that could overlap training `behavior.applied` (size-11 programs probed with `{S,K}` are size 13). That holdout has been inspected. v3 uses a new salt and excludes probe-reachable size-13 terms.

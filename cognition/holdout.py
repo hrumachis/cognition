@@ -1,8 +1,8 @@
-"""Predeclared size-13 confirmation sample.
+"""Predeclared size-15 confirmation sample.
 
-Selects 512 of the 16,896 size-13 {S,K} terms by smallest SHA-256 of
-``salt || pretty_key(term)``. This module does not reduce terms and
-must not import the reducer.
+Selects 512 size-15 {S,K} terms that are not probe-reachable from a
+size≤13 program, by smallest SHA-256 of ``salt || pretty_key(term)``.
+This module does not reduce terms and must not import the reducer.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from core.generator import pretty_key
 from core.term import Apply, Atom, Term, term_size
 
 
+@lru_cache(maxsize=16)
 def sk_terms_of_size(n: int) -> list[Term]:
     """All {S,K} applicative terms of node count n. Same recurrence as G0."""
     if n < 1 or n % 2 == 0:
@@ -38,7 +39,7 @@ def probe_reachable(term: Term, max_prog_size: int = OFFICIAL_G0_MAX_SIZE) -> bo
     """True if term is P applied to 1–3 {S,K} args with |P| ≤ max_prog_size.
 
     Those programs can appear as training behavior.applied even when G0
-    never emits size 13.
+    never emits the holdout size.
     """
     cur = term
     peeled = 0

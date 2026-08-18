@@ -22,7 +22,7 @@ class TestProposeFilter(unittest.TestCase):
         for chunk in chunks:
             terms.extend([chunk] * 4)
         blocked = {content_hash(c) for c in chunks[:4]}
-        props = propose(Library(), terms, max_proposals=4, ineligible=blocked)
+        props = propose(Library(), terms, max_proposals=4, ineligible=blocked, allow_schemas=False)
         hashes = {p.term_hash for p in props}
         self.assertIn(content_hash(chunks[4]), hashes)
         for dead in chunks[:4]:

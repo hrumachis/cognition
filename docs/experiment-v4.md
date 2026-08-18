@@ -1,0 +1,51 @@
+# Experiment v4
+
+Official protocol after closing v3. Learner thresholds (`τ`, `MIN_OCCURRENCES`, `MIN_DL_GAIN`, probation window, G1 grammar) are unchanged.
+
+v3 showed that exact subtree naming can discover transferable chunks (A0001) but does not build hierarchy, does not improve prediction over raw SK, and does not beat G0 search. Historical DL gain was uncorrelated with future utility (AUC ≈ 0.51). v4 changes the *representation* and the *proposal ranking*, not the promotion bar.
+
+## What changed
+
+**Parameterized schemas.** Alongside exact chunks, Cognition anti-unifies frequent ground subterms. `S(KS)` and `S(KK)` can yield `S(K X0)`. Compression matches the pattern; reduction instantiates it. Hierarchy becomes possible because a schema can mention an earlier name: `B(X,Y) = A(X) A(Y)`.
+
+**Proposal-utility model.** Completed probation trials update `P(future useful | features)` from definition size, historical occurrences, historical gain, behavior class, whether the definition names a learned abstraction, depth, and exact-vs-schema. Proposals are ranked by `P(useful) · E[G | useful]`. Probation is still the only promotion test. An empty model is uniform, so ranking equals historical compression until evidence exists.
+
+**Mixture predictor.** Raw spine, compressed-abstraction spine, and schema spine are separate experts. Mixture weights update prequentially. A representation earns influence only by improving predictions.
+
+**Arm E vs arm P.** `--exact-only` is the exact-chunk control (arm E). Default is exact + schemas (arm P).
+
+## Completion
+
+Training is complete when **official G0 max size is 13 and the G0 enumerator is exhausted**.
+
+There are `SIZE13_RAW_TERM_COUNT = 20134` raw SK terms through size 13.
+
+## Holdout
+
+- Universe: size-15 `{S,K}` terms that are **not** `P` applied to 1–3 `{S,K}` arguments with `|P| ≤ 13`.
+- Salt: `experiment-v4-size15-holdout-v1`
+- Sample: 512 smallest `SHA-256(salt || pretty_key)`.
+- Official confirm **refuses** if any holdout program appears as a training candidate or as `behavior.applied`.
+
+## Questions
+
+1. `DL(Y_15 | L_P) < DL(Y_15 | L_E)` — do schemas compress unseen programs better than exact chunks?
+2. `CL(Y_15 | L_P) < CL(Y_15 | raw)` — do schemas earn mixture weight?
+3. Does parameterized learning produce useful depth > 1?
+4. Does the proposal model raise `P(future useful)` among tested candidates relative to v3's historical-gain ranking?
+
+Report also: promoted schemas, natural future reuse, holdout gain, max useful depth, and compute per useful abstraction.
+
+## What we will not do
+
+Do not loosen `τ`, shrink `MIN_OCCURRENCES`, inflate the probation window, hard-reject `novel`, redesign G1, or add an LLM.
+
+## How to run
+
+```bash
+python main.py --official --reset
+# trains through size-13 G0, snapshots 500/1000/2000/5000/10000 and completion, then confirms on size 15
+python main.py --official --reset --exact-only   # arm E
+python main.py --official --ablate --budget 80 --controls 20
+python main.py --official --confirm
+```

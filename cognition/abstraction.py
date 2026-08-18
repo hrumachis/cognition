@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from cognition.library import STATUS_ACTIVE, Abstraction, Library
 from core.limits import BIND_COST, MIN_ABSTRACTION_SIZE, MIN_DL_GAIN, MIN_OCCURRENCES
+from core.schema import is_schema_pattern, match_schema
 from core.term import Apply, Quote, Term, pretty, subterms, term_size
 from storage.objects import content_hash
 
@@ -25,6 +26,7 @@ class Proposal:
     occurrences: int
     estimated_gain: float
     exact_gain: float | None = None
+    kind: str = "exact"
 
 
 def term_dl(term: Term) -> int:
@@ -85,12 +87,17 @@ def propose(
     subterm_counts: dict[str, int] | None = None,
     subterm_terms: dict[str, Term] | None = None,
     ineligible: set[str] | None = None,
+    model=None,
+    allow_schemas: bool = True,
 ) -> list[Proposal]:
     """Rank eligible subterms, then exactly score the top ``max_proposals``.
 
     Ineligible hashes (already defined, rejected, or on probation) are
     removed before the cutoff so a handful of dead candidates cannot
     starve the rest of the ranking.
+
+    When ``model`` has no trials, expected value is half the estimated
+    gain, so the order matches historical compression ranking.
     """
     if subterm_counts is None or subterm_terms is None:
         subterm_counts, subterm_terms = compressed_subterm_stats(archive_terms, library)
@@ -117,10 +124,31 @@ def propose(
         if estimated < MIN_DL_GAIN:
             continue
         ranked.append(
-            Proposal(term=term, term_hash=h, occurrences=count, estimated_gain=float(estimated))
+            Proposal(
+                term=term,
+                term_hash=h,
+                occurrences=count,
+                estimated_gain=float(estimated),
+                kind="exact",
+            )
         )
 
-    ranked.sort(key=lambda p: (p.estimated_gain, p.occurrences, p.term_hash), reverse=True)
+    if allow_schemas:
+        from cognition.schema import propose_schemas
+
+        ranked.extend(
+            propose_schemas(library, archive_terms, subterm_counts, subterm_terms, blocked)
+        )
+
+    ranked.sort(
+        key=lambda p: (
+            _proposal_value(p, library, model),
+            p.estimated_gain,
+            p.occurrences,
+            p.term_hash,
+        ),
+        reverse=True,
+    )
 
     scored: list[Proposal] = []
     old_dl = total_dl(archive_terms, library)
@@ -134,10 +162,31 @@ def propose(
                 occurrences=cand.occurrences,
                 estimated_gain=cand.estimated_gain,
                 exact_gain=float(gain),
+                kind=cand.kind,
             )
         )
     scored.sort(key=lambda p: (p.exact_gain or 0.0, p.estimated_gain), reverse=True)
     return scored
+
+
+def _proposal_value(prop: Proposal, library: Library, model) -> float:
+    if model is None:
+        return prop.estimated_gain
+    from cognition.proposal_model import candidate_features
+
+    depth = 1
+    parents = library.parents_of(prop.term)
+    if parents:
+        depth = 1 + max(library.depth_of(p) for p in parents)
+    feats = candidate_features(
+        prop.term,
+        occurrences=prop.occurrences,
+        historical_gain=prop.estimated_gain,
+        behavior_class="unknown",
+        depth=depth,
+        kind=prop.kind,
+    )
+    return model.expected_value(feats, prop.estimated_gain)
 
 
 def _score_gains(
@@ -167,11 +216,22 @@ def _contains(haystack: Term, needle: Term) -> bool:
     return False
 
 
+def _schema_occurs(haystack: Term, pattern: Term) -> bool:
+    for sub in subterms(haystack):
+        if match_schema(pattern, sub) is not None:
+            return True
+    return False
+
+
 def affected_terms(definition: Term, library: Library, archive_terms: list[Term]) -> list[Term]:
     """Terms whose encoding can change if `definition` becomes a name."""
     out: list[Term] = []
+    schema = is_schema_pattern(definition)
     for term in archive_terms:
-        if _contains(term, definition) or _contains(library.compress(term), definition):
+        if schema:
+            if _schema_occurs(term, definition) or _schema_occurs(library.compress(term), definition):
+                out.append(term)
+        elif _contains(term, definition) or _contains(library.compress(term), definition):
             out.append(term)
     return out
 

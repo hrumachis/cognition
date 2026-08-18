@@ -45,6 +45,7 @@ class ProbationCandidate:
     seen_hashes: tuple[str, ...] = ()
     behavior_class: str = "unknown"
     normal_form_pretty: str = ""
+    kind: str = "exact"
 
     @property
     def definition_size(self) -> int:
@@ -114,6 +115,7 @@ class ProbationCandidate:
             score=self.score,
             verdict=verdict,
             behavior_class=self.behavior_class,
+            kind=self.kind,
         )
 
     def to_obj(self) -> dict:
@@ -137,6 +139,7 @@ class ProbationCandidate:
             "seen_hashes": list(self.seen_hashes),
             "behavior_class": self.behavior_class,
             "normal_form_pretty": self.normal_form_pretty,
+            "kind": self.kind,
         }
 
     @classmethod
@@ -161,6 +164,7 @@ class ProbationCandidate:
             seen_hashes=tuple(obj.get("seen_hashes", ())),
             behavior_class=str(obj.get("behavior_class", "unknown")),
             normal_form_pretty=str(obj.get("normal_form_pretty", "")),
+            kind=str(obj.get("kind", "exact")),
         )
 
     @classmethod
@@ -200,6 +204,7 @@ class ProbationTrial:
     score: float
     verdict: str
     behavior_class: str = "unknown"
+    kind: str = "exact"
 
     def to_obj(self) -> dict:
         from core.term import to_obj
@@ -221,6 +226,7 @@ class ProbationTrial:
             "score": self.score,
             "verdict": self.verdict,
             "behavior_class": self.behavior_class,
+            "kind": self.kind,
         }
 
     @classmethod
@@ -244,6 +250,7 @@ class ProbationTrial:
             score=float(obj.get("score", 0.0)),
             verdict=str(obj.get("verdict", "")),
             behavior_class=str(obj.get("behavior_class", "unknown")),
+            kind=str(obj.get("kind", "exact")),
         )
 
 

@@ -22,10 +22,16 @@ from cognition.ablation import format_report, run_ablation
 from cognition.evaluate import evaluate_future, evaluate_holdout, format_confirm, format_eval
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
 from cognition.holdout import holdout_overlap, select_holdout
-from cognition.protocol import EVAL_POINTS, PROTOCOL_VERSION, official_training_complete
+from cognition.protocol import (
+    EVAL_POINTS,
+    OFFICIAL_G0_MAX_SIZE,
+    PROTOCOL_VERSION,
+    official_training_complete,
+)
 from storage.provenance import collect_provenance, refuse_if_official
 from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, OFFICIAL_TRAINING_LIMITS, Limits
+from dataclasses import replace
 from storage.checkpoint import CheckpointStore
 from storage.events import EventLog
 from storage.snapshot import export_snapshot, snapshot_dir
@@ -43,8 +49,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
     p.add_argument("--eval", action="store_true", help="training-diagnostic G0 eval; does not write the checkpoint")
     p.add_argument("--eval-budget", type=int, default=80, help="held-out G0 candidates for --eval")
-    p.add_argument("--confirm", action="store_true", help="size-13 holdout confirmation; does not write the checkpoint")
+    p.add_argument("--confirm", action="store_true", help="size-15 holdout confirmation; does not write the checkpoint")
     p.add_argument("--official", action="store_true", help="refuse to run if the working tree is dirty")
+    p.add_argument(
+        "--exact-only",
+        action="store_true",
+        help="v4 arm E: exact chunks only, no anti-unified schemas",
+    )
     p.add_argument(
         "--snapshot",
         action="store_true",
@@ -64,10 +75,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def make_limits(*, official: bool = False) -> Limits:
-    if official:
-        return OFFICIAL_TRAINING_LIMITS
-    return DEFAULT_LIMITS
+def make_limits(*, official: bool = False, exact_only: bool = False) -> Limits:
+    limits = OFFICIAL_TRAINING_LIMITS if official else DEFAULT_LIMITS
+    if exact_only:
+        return replace(limits, allow_schemas=False)
+    return limits
 
 
 def open_store(state_dir: Path) -> SqliteStateStore:
@@ -101,7 +113,7 @@ def print_status(state: CognitiveState) -> None:
     try:
         limits = (
             make_limits(official=True)
-            if state.search.g0.max_size == 11
+            if state.search.g0.max_size == OFFICIAL_G0_MAX_SIZE
             else make_limits()
         )
         if state.run_commit:
@@ -393,12 +405,13 @@ def run_session(
     mode: str = "g0",
     official: bool = False,
     snapshot_root: Path | None = None,
+    exact_only: bool = False,
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
 
-    limits = make_limits(official=official)
+    limits = make_limits(official=official, exact_only=exact_only)
     store, state = load_or_init(state_dir, seed)
     if official and not state.run_commit:
         prov = collect_provenance(limits, seed)
@@ -416,7 +429,7 @@ def run_session(
             if official:
                 print(
                     f"official training: G0 max size {limits.max_generated_size}; "
-                    "stop when the size-11 enumerator is exhausted"
+                    "stop when the size-13 enumerator is exhausted"
                 )
             print("ctrl+c checkpoints and exits")
             print()
@@ -434,7 +447,7 @@ def run_session(
                 reached_horizon = True
                 if report:
                     print(
-                        f"[tick {_fmt_tick(state.tick)}] official G0 size-11 exhausted "
+                        f"[tick {_fmt_tick(state.tick)}] official G0 size-13 exhausted "
                         f"(emitted={state.search.g0_emitted} scanned={state.search.g0.scanned} "
                         f"skipped={state.search.g0.skipped_seen}) — stopping"
                     )
@@ -486,7 +499,7 @@ def run_session(
             state,
             limits,
             state_dir,
-            notes="session exit" if not reached_horizon else "size-11 training completion",
+            notes="session exit" if not reached_horizon else "size-13 training completion",
             root=snapshot_root,
         )
         if report:
@@ -498,7 +511,7 @@ def run_session(
         if finished_now and not interrupted:
             if report:
                 print()
-                print("official horizon reached — running untouched size-13 confirmation")
+                print("official horizon reached — running untouched size-15 confirmation")
             conf = evaluate_holdout(state, limits=DEFAULT_LIMITS, seed=seed)
             if report:
                 print(format_confirm(conf))
@@ -526,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
                 report = run_ablation(
                     freeze_tick=frozen.tick,
                     budget=args.budget,
-                    limits=make_limits(official=args.official),
+                    limits=make_limits(official=args.official, exact_only=args.exact_only),
                     seed=args.seed,
                     frozen=frozen,
                     n_controls=args.controls,
@@ -571,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.official and not official_training_complete(state):
                 print(
-                    "official confirm refused: G0 size-11 enumerator is not exhausted "
+                    "official confirm refused: G0 size-13 enumerator is not exhausted "
                     f"(size={state.search.g0.size} max={state.search.g0.max_size} "
                     f"emitted={state.search.g0_emitted})"
                 )
@@ -617,6 +630,7 @@ def main(argv: list[str] | None = None) -> int:
         mode=args.mode,
         official=args.official,
         snapshot_root=args.snapshot_root,
+        exact_only=args.exact_only,
     )
     return 0
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from cognition.library import Library
 from cognition.predictor import Predictor
 from cognition.probation import ProbationCandidate, ProbationTrial, extract_legacy_probation
+from cognition.proposal_model import ProposalModel
 from cognition.search import Search
 from cognition.state import Archive, CognitiveState, Stats, VersionRecord
 from core.limits import Limits
@@ -41,6 +42,7 @@ class CheckpointStore:
             "probation": [c.to_obj() for c in state.probation],
             "probation_log": [t.to_obj() for t in state.probation_log],
             "predictor": state.predictor.to_obj(),
+            "proposal_model": state.proposal_model.to_obj(),
             "search": state.search.snapshot(),
             "stats": state.stats.to_obj(),
             "history": [h.to_obj() for h in state.history],
@@ -71,6 +73,7 @@ class CheckpointStore:
             schema_version=SCHEMA_VERSION,
             library=library,
             predictor=Predictor.from_obj(payload.get("predictor", {})),
+            proposal_model=ProposalModel.from_obj(payload.get("proposal_model", {})),
             search=Search.restore(payload.get("search", {}), library),
             stats=Stats.from_obj(payload.get("stats", {})),
             history=[VersionRecord.from_obj(h) for h in payload.get("history", [])],

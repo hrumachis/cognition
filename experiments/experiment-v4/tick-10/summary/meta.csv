@@ -1,0 +1,2 @@
+protocol,tick,cognitive_version,source_commit,dirty,seed,config_hash,promoted,probation_live,probation_trials,archive,behaviors,g0_size,g0_index,g0_emitted,g0_scanned,g0_skipped_seen,g1_emitted,notes
+experiment-v4,10,0,711f53b547e393719460026021b4b58e56205275,True,0,8e6b7f1e0f670bf9e7103d45f9739f897c46c2789f39cf9b5dffdaf351587749,0,1,0,10,43,5,8,10,14,4,0,session exit

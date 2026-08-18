@@ -1,0 +1,2 @@
+ticks,terms_executed,computed_behaviors,proposals_evaluated,probations_started,probations_failed,macros_promoted,macros_retired,abstractions_rejected,total_reduction_steps,rollbacks,last_macro,last_macro_tick,last_discovery,last_discovery_tick
+410,410,573,164,41,34,5,0,0,1013,0,A0041,410,A0021,230

@@ -28,11 +28,13 @@ class Limits:
     probation_min_helpful_programs: int = 2
     probation_min_contexts: int = 2
     probation_tau: int = 2
+    # v4: anti-unified schemas compete with exact chunks. Arm E sets False.
+    allow_schemas: bool = True
 
 
 DEFAULT_LIMITS = Limits()
-# Official size-11 training must not emit size-13 terms.
-OFFICIAL_TRAINING_LIMITS = replace(DEFAULT_LIMITS, max_generated_size=11)
+# Official v4 trains through size 13; confirmation is an untouched size-15 sample.
+OFFICIAL_TRAINING_LIMITS = replace(DEFAULT_LIMITS, max_generated_size=13)
 
 
 # Description-length accounting (host measurement, not a "goodness" concept).

@@ -114,7 +114,7 @@ class SizeEnumerator:
                 asz = need - fsz
                 funcs = self._by_size.get(fsz, ())
                 args = self._by_size.get(asz, ())
-                if len(bucket) + len(funcs) * len(args) > 20_000:
+                if len(bucket) + len(funcs) * len(args) > 150_000:
                     overflow = True
                     break
                 for func in funcs:

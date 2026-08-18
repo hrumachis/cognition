@@ -199,6 +199,8 @@ def _consider_abstractions(
         archive_terms=experience,
         max_proposals=limits.max_proposals_per_tick,
         ineligible=ineligible,
+        model=state.proposal_model,
+        allow_schemas=limits.allow_schemas,
     )
     state.stats.proposals_evaluated += len(proposals)
     accepted = 0
@@ -222,7 +224,9 @@ def _consider_abstractions(
             continue
         if accepted >= limits.max_abstractions_accepted_per_tick:
             break
-        if _start_probation(state, prop.term, float(gain), prop.occurrences, events):
+        if _start_probation(
+            state, prop.term, float(gain), prop.occurrences, events, kind=prop.kind
+        ):
             accepted += 1
             display["kind"] = "probation"
 
@@ -238,6 +242,7 @@ def _start_probation(
     gain: float,
     occurrences: int,
     events: list[StepEvent],
+    kind: str = "exact",
 ) -> bool:
     """Historical MDL gate only. Does not change the cognitive library or version."""
     baseline_ids = state.library.promoted_names()
@@ -281,6 +286,7 @@ def _start_probation(
         base_version=state.version,
         behavior_class=bclass,
         normal_form_pretty=pretty(nf),
+        kind=kind,
     )
     state.probation.append(cand)
     state.stats.probations_started += 1
@@ -303,6 +309,7 @@ def _start_probation(
                 "definition_size": term_size(definition),
                 "parents": list(cand.parents),
                 "depth": depth,
+                "proposal_kind": kind,
                 "base_version": state.version,
                 "old_dl": old_dl,
                 "new_dl": new_dl,
@@ -338,6 +345,8 @@ def _observe_and_review_probation(
             continue
         score = cand.score
         programs = len(cand.helpful_programs)
+        useful = cand.helpful_uses > 0
+        _update_proposal_model(state, cand, useful)
         if score > tau and programs >= min_programs:
             state.probation_log.append(cand.to_trial("promote", state.tick))
             _promote_candidate(state, cand, events, display)
@@ -362,6 +371,23 @@ def _observe_and_review_probation(
                 )
             )
     state.probation = still
+
+
+def _update_proposal_model(state: CognitiveState, cand: ProbationCandidate, useful: bool) -> None:
+    from cognition.proposal_model import candidate_features
+
+    depth = 1
+    if cand.parents:
+        depth = 1 + max(state.library.depth_of(p) for p in cand.parents)
+    feats = candidate_features(
+        cand.definition,
+        occurrences=cand.historical_occurrences,
+        historical_gain=cand.historical_dl_gain,
+        behavior_class=cand.behavior_class,
+        depth=depth,
+        kind=cand.kind,
+    )
+    state.proposal_model.observe(feats, useful, cand.future_dl_saving)
 
 
 def _promote_candidate(
@@ -539,5 +565,7 @@ def count_proposals(state: CognitiveState, limits: Limits) -> int:
             max_proposals=limits.max_proposals_per_tick,
             ineligible=set(state.archive.rejected_hashes)
             | {content_hash(c.definition) for c in state.probation},
+            model=state.proposal_model,
+            allow_schemas=limits.allow_schemas,
         )
     )

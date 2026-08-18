@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from cognition.ablation import (
+    H2_G0_MAX_SIZE,
     ArmResult,
     ControlSummary,
     _summarize_controls,
@@ -101,7 +102,7 @@ def _exhaust_g0(state: CognitiveState, limits: Limits, cap: int = 64) -> None:
 
 class TestH2G0EvalHorizon(unittest.TestCase):
     def test_g0_eval_available_excludes_holdout(self) -> None:
-        total = sum(len(sk_terms_of_size(size)) for size in range(1, 14, 2))
+        total = sum(len(sk_terms_of_size(size)) for size in range(1, H2_G0_MAX_SIZE + 1, 2))
         available = g0_eval_available(set())
         self.assertEqual(available, total - HOLDOUT_N)
         self.assertEqual(g0_eval_available(set(holdout_pretty_keys())), total - HOLDOUT_N)
@@ -120,15 +121,15 @@ class TestH2G0EvalHorizon(unittest.TestCase):
         self.assertEqual(frozen.search.g0.max_size, 3)
 
     def test_h2_g0_does_not_emit_holdout_terms(self) -> None:
-        limits = _tiny_limits(max_generated_size=11)
+        limits = _tiny_limits(max_generated_size=13)
         frozen = CognitiveState(seed=0)
         seen = set()
-        for size in (1, 3, 5, 7, 9, 11):
+        for size in range(1, H2_G0_MAX_SIZE, 2):
             for term in sk_terms_of_size(size):
                 seen.add(pretty_key(term))
-        size13 = sk_terms_of_size(13)
-        blocked = pretty_key(size13[0])
-        seen.update(pretty_key(term) for term in size13[1:])
+        horizon = sk_terms_of_size(H2_G0_MAX_SIZE)
+        blocked = pretty_key(horizon[0])
+        seen.update(pretty_key(term) for term in horizon[1:])
         frozen.archive._seen_keys = seen
         frozen.search.g0.max_size = 11
         frozen.search.g0.size = 12
@@ -218,5 +219,5 @@ class TestH2G0EvalHorizon(unittest.TestCase):
         self.assertIn("reduction_steps", text)
         self.assertIn("nontriv/cand", text)
         self.assertIn("nontriv/step", text)
-        self.assertIn("G0 eval horizon=13", text)
+        self.assertIn(f"G0 eval horizon={H2_G0_MAX_SIZE}", text)
         self.assertIn("H1 holdout excluded", text)

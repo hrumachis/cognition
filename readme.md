@@ -45,7 +45,7 @@ Event hierarchy:
 | Weak success | Discovery efficiency stays roughly constant |
 | Strong result | Earlier abstractions make later ones cheaper to find |
 
-Official claims follow [`docs/experiment-v3.md`](docs/experiment-v3.md). The v2 size-11 run is developmental evidence only. Training 0→3238 (size ≤ 11) is a **development trajectory**. Confirmation is a predeclared sample of 512 size-13 terms that are not reduced until that training finishes.
+Official claims follow [`docs/experiment-v4.md`](docs/experiment-v4.md). v3 trained through size 11 and confirmed on size 13; that run is closed. v4 trains through size 13 and confirms on a predeclared sample of 512 size-15 terms. Default learning proposes exact chunks **and** anti-unified schemas; `--exact-only` is the exact-chunk control arm.
 
 Training-diagnostic ablation (G0, G1(real), G1(random), G1(rejected-matched) at a matched candidate budget; G1(shuffled) is a name-order diagnostic only):
 
@@ -102,9 +102,11 @@ Implemented:
 - G0 size-ordered enumerator over `{S, K}` only
 - G1: instantiate known macros in a fixed probe grammar; competes with G0
 - description-length macros over *behaviors*, not raw candidate syntax
+- parameterized schemas by anti-unification (`S(K X0)` from several `S(K ·)` trees)
+- proposal ranking from completed probation trials, not historical DL alone
 - historical occurrences vs future reuse
 - semantic class on each macro (identity, existing primitive, stuck, novel, …)
-- structural spine predictor (not an exact-term lookup table)
+- mixture predictor: raw, compressed, and schema spines compete prequentially
 - dependency-safe retirement
 - G0 vs G1(L_T) ablation
 - checkpoint / resume

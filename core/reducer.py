@@ -21,6 +21,7 @@ from typing import Callable, Optional
 
 from core.limits import Limits
 from core.quote import TAG_APPLY, TAG_K, TAG_QUOTE, TAG_REF, TAG_S
+from core.schema import instantiate_schema_redex, is_schema_pattern
 from core.term import Apply, Atom, Quote, Reference, Term, is_primitive, term_depth, term_size
 
 
@@ -100,14 +101,17 @@ def _step(term: Term, lookup: Lookup, max_depth: int, depth: int) -> Term | None
 
     if isinstance(term, Reference):
         defn = lookup(term.name)
-        if defn is not None:
+        if defn is not None and not is_schema_pattern(defn):
             return defn
         return None
 
     if isinstance(term, Apply):
+        schema_red = instantiate_schema_redex(term, lookup)
+        if schema_red is not None and schema_red != term:
+            return schema_red
         if isinstance(term.func, Reference):
             defn = lookup(term.func.name)
-            if defn is not None:
+            if defn is not None and not is_schema_pattern(defn):
                 return Apply(defn, term.arg)
 
         reduced_func = _step(term.func, lookup, max_depth, depth + 1)

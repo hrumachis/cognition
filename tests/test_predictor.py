@@ -70,6 +70,13 @@ class TestStructuralPredictor(unittest.TestCase):
             msg="fixed codebook must charge a prior cost on the first observation",
         )
 
+    def test_mixture_matches_single_expert_without_library(self) -> None:
+        pred = Predictor()
+        lib = Library()
+        pred.observe(app(K(), S(), K()), S(), "NORMAL", 1, lib)
+        self.assertAlmostEqual(pred.mix_raw, pred.mix_abs, places=6)
+        self.assertAlmostEqual(pred.mix_abs, pred.mix_schema, places=6)
+
     def test_coverage_and_layered_baselines(self) -> None:
         pred = Predictor()
         lib = Library()

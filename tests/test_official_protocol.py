@@ -28,23 +28,25 @@ class TestOfficialProtocol(unittest.TestCase):
         self.assertGreaterEqual(enum2.scanned, 2)
         self.assertGreaterEqual(enum2.skipped_seen, 1)
 
-    def test_official_limits_cap_g0_at_size_11(self) -> None:
-        self.assertEqual(make_limits(official=True).max_generated_size, 11)
-        self.assertEqual(OFFICIAL_TRAINING_LIMITS.max_generated_size, 11)
+    def test_official_limits_cap_g0_at_size_13(self) -> None:
+        self.assertEqual(make_limits(official=True).max_generated_size, 13)
+        self.assertEqual(OFFICIAL_TRAINING_LIMITS.max_generated_size, 13)
         self.assertEqual(make_limits(official=False).max_generated_size, 13)
+        self.assertFalse(make_limits(exact_only=True).allow_schemas)
+        self.assertTrue(make_limits().allow_schemas)
 
     def test_completion_is_exhaustion_not_tick_count(self) -> None:
         state = CognitiveState()
-        state.search.g0.max_size = 11
-        state.search.g0.size = 12
-        self.assertTrue(official_training_complete(state))
-        state.search.g0.size = 11
-        self.assertFalse(official_training_complete(state))
         state.search.g0.max_size = 13
         state.search.g0.size = 14
+        self.assertTrue(official_training_complete(state))
+        state.search.g0.size = 13
+        self.assertFalse(official_training_complete(state))
+        state.search.g0.max_size = 11
+        state.search.g0.size = 12
         self.assertFalse(official_training_complete(state))
 
-    def test_official_session_uses_size_11_enumerator(self) -> None:
+    def test_official_session_uses_size_13_enumerator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state = run_session(
                 state_dir=Path(tmp) / "state",
@@ -56,7 +58,7 @@ class TestOfficialProtocol(unittest.TestCase):
                 snapshot_root=Path(tmp),
             )
         self.assertEqual(state.tick, 6)
-        self.assertEqual(state.search.enumerator.max_size, 11)
+        self.assertEqual(state.search.enumerator.max_size, 13)
 
     def test_leave_one_out_credits_the_useful_macro(self) -> None:
         lib = Library()

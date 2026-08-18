@@ -11,7 +11,7 @@ class TestProvenance(unittest.TestCase):
         if prov.commit:
             self.assertGreaterEqual(len(prov.commit), 40)
         self.assertEqual(len(prov.config_hash), 64)
-        self.assertEqual(prov.protocol, "experiment-v3")
+        self.assertEqual(prov.protocol, "experiment-v4")
         self.assertEqual(prov.config["holdout_n"], 512)
         self.assertEqual(config_hash(prov.config), prov.config_hash)
 

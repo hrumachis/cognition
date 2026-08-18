@@ -25,9 +25,15 @@ class TestHoldout(unittest.TestCase):
         self.assertNotIn("reduce_term", text)
 
     def test_size_13_cardinality(self) -> None:
-        terms = sk_terms_of_size(HOLDOUT_SIZE)
+        terms = sk_terms_of_size(13)
         self.assertEqual(len(terms), 16896)
         self.assertTrue(all(term_size(t) == 13 for t in terms[:20]))
+
+    def test_size_15_cardinality(self) -> None:
+        terms = sk_terms_of_size(HOLDOUT_SIZE)
+        self.assertEqual(HOLDOUT_SIZE, 15)
+        self.assertEqual(len(terms), 109824)
+        self.assertTrue(all(term_size(t) == 15 for t in terms[:20]))
 
     def test_selection_is_deterministic_and_unique(self) -> None:
         a = select_holdout()
@@ -45,9 +51,10 @@ class TestHoldout(unittest.TestCase):
         self.assertEqual(len(keys), HOLDOUT_N)
         self.assertEqual(keys, frozenset(pretty_key(t) for t in select_holdout()))
 
-    def test_v3_holdout_excludes_probe_reachable_size13(self) -> None:
+    def test_v4_holdout_excludes_probe_reachable_size15(self) -> None:
         picked = select_holdout()
         self.assertEqual(len(picked), HOLDOUT_N)
+        self.assertTrue(all(term_size(t) == 15 for t in picked[:8]))
         self.assertTrue(all(not probe_reachable(t) for t in picked))
 
     def test_small_size_selector_picks_lowest_hashes(self) -> None:

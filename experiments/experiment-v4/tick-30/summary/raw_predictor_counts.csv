@@ -1,0 +1,12 @@
+spine,klass,count
+S:0,stuck,1
+S:1,stuck,18
+S:1,novel,4
+S:2,stuck,36
+S:3,novel,30
+S:3,copy_arg_0,2
+S:3,copy_arg_2,3
+S:3,copy_arg_1,2
+K:0,stuck,1
+K:1,stuck,6
+K:2,copy_arg_0,12

@@ -13,6 +13,7 @@ from cognition.behavior import Behavior
 from cognition.library import Library
 from cognition.predictor import Predictor
 from cognition.probation import ProbationCandidate, ProbationTrial
+from cognition.proposal_model import ProposalModel
 from cognition.search import Search
 from core.term import Term, subterms, term_size
 from storage.objects import content_hash
@@ -355,6 +356,7 @@ class CognitiveState:
     probation: list[ProbationCandidate] = field(default_factory=list)
     probation_log: list[ProbationTrial] = field(default_factory=list)
     predictor: Predictor = field(default_factory=Predictor)
+    proposal_model: ProposalModel = field(default_factory=ProposalModel)
     search: Search = field(default_factory=Search)
     archive: Archive = field(default_factory=Archive)
     stats: Stats = field(default_factory=Stats)

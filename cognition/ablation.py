@@ -30,14 +30,14 @@ from cognition.g1 import available_count
 from cognition.library import Abstraction, Library
 from cognition.probation import ProbationTrial
 from cognition.holdout import holdout_pretty_keys, sk_terms_of_size
-from cognition.protocol import PROTOCOL_VERSION, source_commit
+from cognition.protocol import HOLDOUT_SIZE, PROTOCOL_VERSION, source_commit
 from cognition.state import CognitiveState
 from core.generator import pretty_key
 from core.limits import Limits
 from core.term import Apply, Atom, Term, expand_references, term_size
 from storage.objects import content_hash
 
-H2_G0_MAX_SIZE = 13
+H2_G0_MAX_SIZE = HOLDOUT_SIZE
 
 
 @dataclass
@@ -227,8 +227,8 @@ def run_arm(
         state.library = library_override.copy()
     eval_gen_size = limits.max_generated_size
     if mode == "g0":
-        # Training may have capped G0 at size 11. H2 continues into size 13
-        # on the clone only. The 512 H1 programs stay out of this stream.
+        # Training may have capped G0 below the H2 horizon. The clone
+        # continues to HOLDOUT_SIZE. The H1 programs stay out of this stream.
         state.search.g0.max_size = H2_G0_MAX_SIZE
         eval_gen_size = H2_G0_MAX_SIZE
         state.archive._seen_keys |= holdout_pretty_keys()
@@ -325,7 +325,7 @@ def run_arm(
 
 
 def g0_eval_available(seen: set[str], max_size: int = H2_G0_MAX_SIZE) -> int:
-    """Unseen {S,K} terms G0 can still emit under the H2 size-13 horizon.
+    """Unseen {S,K} terms G0 can still emit under the H2 holdout-size horizon.
 
     H1/H3 holdout pretty-keys are reserved and are not H2 candidates.
     """
