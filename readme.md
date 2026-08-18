@@ -45,18 +45,15 @@ Event hierarchy:
 | Weak success | Discovery efficiency stays roughly constant |
 | Strong result | Earlier abstractions make later ones cheaper to find |
 
-The first controlled test of that question is:
+Official claims follow [`docs/experiment-v2.md`](docs/experiment-v2.md). Training 0→3238 (size ≤ 11) is a **development trajectory**. Confirmation is a predeclared sample of 512 size-13 terms that are not reduced until that training finishes.
+
+Training-diagnostic ablation (G0, G1(real), G1(random), G1(rejected-matched) at a matched candidate budget; G1(shuffled) is a name-order diagnostic only):
 
 ```bash
 python main.py --ablate --freeze-tick 150 --budget 80
-```
-
-Training is **G0 only**. Then L_T is frozen and four arms explore a **matched candidate budget** with no further learning: G0, G1(real macros), G1(random same-size chunks), G1(shuffled definitions). G1(empty) is a sanity check only, not in the equal-budget table. If there are no promoted macros, matched budget is 0 and the search comparison is not evaluable.
-
-Held-out evaluation of an existing checkpoint (does not write it):
-
-```bash
 python main.py --eval --eval-budget 80
+python main.py --confirm
+python main.py --official --confirm
 ```
 
 DISCOVERY is only natural or held-out G0 reuse — never G1 instantiating the name it just learned. The primary transfer number is **DL(Y_future | L_T)**, not two-part DL including the library.
@@ -70,10 +67,12 @@ python main.py
 python main.py --verbose
 python main.py --reset
 python main.py --status
-python main.py --ticks 3238
+python main.py --official --reset
+python main.py --official --ticks 3238
 python main.py --eval --eval-budget 80
-python main.py --ablate --freeze-tick 150 --budget 80
-python main.py --ablate --freeze-tick 150 --budget 80 --controls 20
+python main.py --confirm
+python main.py --official --confirm
+python main.py --ablate --freeze-tick 3238 --budget 80
 ```
 
 Tests:

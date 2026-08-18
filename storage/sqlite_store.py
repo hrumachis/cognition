@@ -18,6 +18,7 @@ from cognition.library import Abstraction, Library
 from cognition.predictor import Predictor
 from cognition.probation import ProbationCandidate, ProbationTrial, extract_legacy_probation
 from cognition.protocol import PROTOCOL_VERSION, source_commit
+from storage.provenance import collect_provenance
 from cognition.search import Search
 from cognition.state import Archive, ArchiveEntry, CognitiveState, Stats, VersionRecord
 from core.limits import Limits
@@ -453,28 +454,29 @@ class SqliteStateStore:
             "protocol": PROTOCOL_VERSION,
         }
         if limits is not None:
-            pairs["limits"] = json.dumps(
-                {
-                    "max_reductions": limits.max_reductions,
-                    "max_term_size": limits.max_term_size,
-                    "max_depth": limits.max_depth,
-                    "max_generated_size": limits.max_generated_size,
-                },
-                sort_keys=True,
-            )
+            prov = collect_provenance(limits, state.seed)
+            pairs["source_commit"] = prov.commit
+            pairs["dirty"] = "1" if prov.dirty else "0"
+            pairs["config_hash"] = prov.config_hash
+            pairs["limits"] = json.dumps(prov.config, sort_keys=True)
         self._conn.executemany(
             "INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             list(pairs.items()),
         )
 
     def _write_manifest(self, state: CognitiveState) -> None:
+        from core.limits import DEFAULT_LIMITS
+
+        prov = collect_provenance(DEFAULT_LIMITS, state.seed)
         payload = {
             "tick": state.tick,
             "schema": SCHEMA_VERSION,
             "backend": "sqlite",
             "database": "state.sqlite",
-            "source_commit": source_commit(),
+            "source_commit": prov.commit,
             "protocol": PROTOCOL_VERSION,
+            "dirty": prov.dirty,
+            "config_hash": prov.config_hash,
         }
         text = json.dumps(payload, indent=2, sort_keys=True)
         try:

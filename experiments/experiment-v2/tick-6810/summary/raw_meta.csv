@@ -1,0 +1,9 @@
+key,value
+schema_version,6
+tick,6810
+cognitive_version,3
+seed,0
+heldout,0
+source_commit,e7a0a3a
+protocol,experiment-v1
+limits,"{""max_depth"": 48, ""max_generated_size"": 13, ""max_reductions"": 512, ""max_term_size"": 128}"

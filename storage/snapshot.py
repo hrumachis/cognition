@@ -1,0 +1,306 @@
+"""Deliberate experiment snapshot for GitHub review.
+
+Live runtime stays in ignored state/. Snapshots go under experiments/
+as sqlite + a plain-text SQL dump + decoded CSVs.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+from cognition.protocol import PROTOCOL_VERSION
+from cognition.state import CognitiveState
+from core.limits import Limits
+from core.term import pretty
+from storage.provenance import collect_provenance
+
+
+def snapshot_dir(root: Path, protocol: str, tick: int) -> Path:
+    return root / "experiments" / protocol / f"tick-{tick}"
+
+
+def export_snapshot(
+    state: CognitiveState,
+    limits: Limits,
+    sqlite_path: Path | None,
+    dest: Path,
+    notes: str = "",
+) -> Path:
+    """Write dest/{manifest.json,state.sqlite,state.sql,summary/*.csv}."""
+    dest = Path(dest)
+    summary = dest / "summary"
+    summary.mkdir(parents=True, exist_ok=True)
+    prov = collect_provenance(limits, state.seed)
+
+    if sqlite_path is not None and sqlite_path.exists():
+        shutil.copy2(sqlite_path, dest / "state.sqlite")
+        _dump_sql(sqlite_path, dest / "state.sql")
+        _export_raw_tables(sqlite_path, summary)
+
+    manifest = {
+        "protocol": PROTOCOL_VERSION,
+        "tick": state.tick,
+        "version": state.version,
+        "source_commit": prov.commit,
+        "dirty": prov.dirty,
+        "seed": state.seed,
+        "config_hash": prov.config_hash,
+        "config": prov.config,
+        "promoted": len(state.library.promoted_items()),
+        "probation": len(state.probation),
+        "probation_trials": len(state.probation_log),
+        "archive": len(state.archive),
+        "behaviors": len(state.archive.behaviors),
+        "notes": notes,
+    }
+    (dest / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    _write_csv(summary / "meta.csv", [_meta_row(state, prov, notes)])
+    _write_csv(summary / "abstractions.csv", _abstraction_rows(state))
+    _write_csv(summary / "probation.csv", _live_probation_rows(state))
+    _write_csv(summary / "probation_trials.csv", _trial_rows(state))
+    _write_csv(summary / "predictor.csv", [_predictor_row(state)])
+    _write_csv(summary / "predictor_counts.csv", _predictor_count_rows(state))
+    _write_csv(summary / "search.csv", [_search_row(state)])
+    _write_csv(summary / "stats.csv", [_stats_row(state)])
+    return dest
+
+
+def _dump_sql(sqlite_path: Path, dest: Path) -> None:
+    conn = sqlite3.connect(sqlite_path)
+    try:
+        dest.write_text("\n".join(conn.iterdump()) + "\n", encoding="utf-8")
+    finally:
+        conn.close()
+
+
+def _export_raw_tables(sqlite_path: Path, summary: Path) -> None:
+    conn = sqlite3.connect(sqlite_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        wanted = (
+            "meta",
+            "abstractions",
+            "abstraction_parents",
+            "predictor_meta",
+            "predictor_counts",
+            "predictor_global",
+            "library_meta",
+            "search_state",
+            "stats",
+        )
+        for name in wanted:
+            if name not in tables:
+                continue
+            rows = conn.execute(f"SELECT * FROM {name}").fetchall()
+            path = summary / f"raw_{name}.csv"
+            if not rows:
+                path.write_text("", encoding="utf-8")
+                continue
+            _write_csv(path, [dict(r) for r in rows])
+    finally:
+        conn.close()
+
+
+def _write_csv(path: Path, rows: list[dict]) -> None:
+    if not rows:
+        path.write_text("", encoding="utf-8")
+        return
+    fields: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for key in row:
+            if key not in seen:
+                seen.add(key)
+                fields.append(key)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _meta_row(state: CognitiveState, prov, notes: str) -> dict:
+    return {
+        "protocol": PROTOCOL_VERSION,
+        "tick": state.tick,
+        "cognitive_version": state.version,
+        "source_commit": prov.commit,
+        "dirty": prov.dirty,
+        "seed": state.seed,
+        "config_hash": prov.config_hash,
+        "promoted": len(state.library.promoted_items()),
+        "probation_live": len(state.probation),
+        "probation_trials": len(state.probation_log),
+        "archive": len(state.archive),
+        "behaviors": len(state.archive.behaviors),
+        "g0_size": state.search.g0.size,
+        "g0_index": state.search.g0.index,
+        "g0_emitted": state.search.g0_emitted,
+        "g1_emitted": state.search.g1_emitted,
+        "notes": notes,
+    }
+
+
+def _abstraction_rows(state: CognitiveState) -> list[dict]:
+    rows = []
+    for item in state.library.items.values():
+        rows.append(
+            {
+                "id": item.id,
+                "status": item.status,
+                "definition": pretty(item.definition),
+                "definition_size": item.definition_size,
+                "parents": " ".join(item.parents),
+                "depth": state.library.depth_of(item.id),
+                "discovery_tick": item.discovery_tick,
+                "discovery_context": item.discovery_context,
+                "historical_dl_gain": item.dl_gain,
+                "historical_occurrences": item.discovery_occurrences,
+                "future_reuse": item.future_reuse,
+                "g1_reuse": item.g1_reuse,
+                "natural_future_reuse": item.natural_future_reuse,
+                "heldout_reuse": item.heldout_reuse,
+                "future_dl_gain": item.future_dl_gain,
+                "behavior_class": item.behavior_class,
+                "normal_form": item.normal_form_pretty,
+            }
+        )
+    return rows
+
+
+def _live_probation_rows(state: CognitiveState) -> list[dict]:
+    rows = []
+    for cand in state.probation:
+        rows.append(
+            {
+                "id": cand.id,
+                "definition": pretty(cand.definition),
+                "definition_size": cand.definition_size,
+                "proposal_tick": cand.proposal_tick,
+                "historical_dl_gain": cand.historical_dl_gain,
+                "historical_occurrences": cand.historical_occurrences,
+                "behaviors_seen": cand.behaviors_seen,
+                "future_dl_saving": cand.future_dl_saving,
+                "future_gains": " ".join(str(g) for g in cand.future_gains),
+                "score": cand.score,
+                "cost": cand.definition_cost,
+                "helpful_uses": cand.helpful_uses,
+                "helpful_programs": len(cand.helpful_programs),
+                "helpful_contexts": " | ".join(cand.helpful_contexts),
+                "base_version": cand.base_version,
+                "behavior_class": cand.behavior_class,
+            }
+        )
+    return rows
+
+
+def _trial_rows(state: CognitiveState) -> list[dict]:
+    rows = []
+    for trial in state.probation_log:
+        gains = trial.future_gains
+        rows.append(
+            {
+                "id": trial.id,
+                "verdict": trial.verdict,
+                "proposal_tick": trial.proposal_tick,
+                "decided_tick": trial.decided_tick,
+                "definition": pretty(trial.definition),
+                "historical_dl_gain": trial.historical_dl_gain,
+                "historical_occurrences": trial.historical_occurrences,
+                "future_gains": " ".join(str(g) for g in gains),
+                "future_dl_saving": sum(gains),
+                "n_future_obs": len(gains),
+                "cost": trial.cost,
+                "score": trial.score,
+                "helpful_programs": len(trial.helpful_programs),
+                "helpful_uses": trial.helpful_uses,
+                "helpful_contexts": " | ".join(trial.helpful_contexts),
+                "base_version": trial.base_version,
+                "base_ids": " ".join(trial.base_ids),
+                "behavior_class": trial.behavior_class,
+            }
+        )
+    return rows
+
+
+def _predictor_row(state: CognitiveState) -> dict:
+    pred = state.predictor
+    return {
+        "attempts": pred.attempts,
+        "exact_correct": pred.exact_correct,
+        "class_correct": pred.class_correct,
+        "unknown": pred.unknown,
+        "nll_count": pred.nll_count,
+        "coverage": pred.coverage(),
+        "log_loss_bits": pred.log_loss_bits,
+        "majority_bits": pred.baseline_log_loss_bits,
+        "head_bits": pred.head_log_loss_bits,
+        "arity_bits": pred.arity_log_loss_bits,
+        "bits_per_obs": pred.bits_per_obs(),
+        "majority_bits_per_obs": pred.baseline_bits_per_obs(),
+        "bits_ratio": pred.bits_ratio(),
+    }
+
+
+def _predictor_count_rows(state: CognitiveState) -> list[dict]:
+    rows = []
+    for spine, counter in sorted(state.predictor.table.items()):
+        for klass, count in sorted(counter.items()):
+            rows.append({"table": "spine", "key": spine, "class": klass, "count": count})
+    for head, counter in sorted(state.predictor.head_table.items()):
+        for klass, count in sorted(counter.items()):
+            rows.append({"table": "head", "key": head, "class": klass, "count": count})
+    for arity, counter in sorted(state.predictor.arity_table.items()):
+        for klass, count in sorted(counter.items()):
+            rows.append({"table": "arity", "key": arity, "class": klass, "count": count})
+    for klass, count in sorted(state.predictor.global_counts.items()):
+        rows.append({"table": "majority", "key": "", "class": klass, "count": count})
+    return rows
+
+
+def _search_row(state: CognitiveState) -> dict:
+    g0 = state.search.g0
+    return {
+        "mode": state.search.mode,
+        "active": state.search.active,
+        "g0_size": g0.size,
+        "g0_index": g0.index,
+        "g0_max_size": g0.max_size,
+        "g0_emitted": state.search.g0_emitted,
+        "g1_emitted": state.search.g1_emitted,
+        "g1_index": state.search.g1.index,
+    }
+
+
+def _stats_row(state: CognitiveState) -> dict:
+    s = state.stats
+    return {
+        "ticks": s.ticks,
+        "terms_executed": s.terms_executed,
+        "computed_behaviors": s.computed_behaviors,
+        "proposals_evaluated": s.proposals_evaluated,
+        "probations_started": s.probations_started,
+        "probations_failed": s.probations_failed,
+        "macros_promoted": s.macros_promoted,
+        "macros_retired": s.macros_retired,
+        "abstractions_rejected": s.abstractions_rejected,
+        "total_reduction_steps": s.total_reduction_steps,
+        "rollbacks": s.rollbacks,
+        "last_macro": s.last_macro,
+        "last_macro_tick": s.last_macro_tick,
+        "last_discovery": s.last_discovery,
+        "last_discovery_tick": s.last_discovery_tick,
+    }

@@ -1,0 +1,6 @@
+role,name,definition_id,discovery_tick,discovery_context,dl_gain,discovery_occurrences,future_reuse,g1_reuse,natural_future_reuse,heldout_reuse,execution_cost,helped,failed,active,status,behavior_class,normal_form_pretty,probation_g0_seen,probation_contexts,future_dl_gain,next_serial,probation_baseline
+current,A0001,21,10,probation@tick10,13.0,5,374,0,374,0,0,374,0,1,active,stuck,S (K S),0,[],9.0,,[]
+current,A0008,64,80,probation@tick80,37.0,6,9,0,9,0,0,9,0,1,active,identity,S K (K (S K)),0,[],5.0,,[]
+current,A0472,409,4720,probation@tick4720,57.0,6,0,0,0,0,0,0,0,1,active,stuck,S (S (S S) (K S)) S,0,[],9.0,,[]
+prev,A0001,21,10,probation@tick10,13.0,5,263,0,263,0,0,263,0,1,active,stuck,S (K S),0,[],9.0,,[]
+prev,A0008,64,80,probation@tick80,37.0,6,5,0,5,0,0,5,0,1,active,identity,S K (K (S K)),0,[],5.0,,[]

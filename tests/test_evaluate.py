@@ -37,3 +37,7 @@ class TestEvaluate(unittest.TestCase):
         self.assertEqual(after, mtime)
         self.assertGreaterEqual(report.emitted, 0)
         self.assertEqual(report.freeze_tick, tick)
+        self.assertEqual(report.label, "training-diagnostic")
+        self.assertTrue(hasattr(report, "novel_computed"))
+        self.assertTrue(hasattr(report, "dl_y_given_rejected"))
+        self.assertLessEqual(report.novel_computed, report.computed)

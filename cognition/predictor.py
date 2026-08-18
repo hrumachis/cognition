@@ -89,6 +89,7 @@ class Predictor:
         library: Library | None = None,
         predicted: Term | None = None,
         predicted_class: str | None = None,
+        update: bool = True,
     ) -> str:
         raw_class = classify_outcome(applied, outcome, status, steps)
         actual_class = raw_class if raw_class in _CODEBOOK_SET else "other"
@@ -105,10 +106,11 @@ class Predictor:
         self.arity_log_loss_bits += -math.log2(p_arity)
         self.baseline_log_loss_bits += -math.log2(p_maj)
         self.nll_count += 1
-        self.table[key][actual_class] += 1
-        self.head_table[head][actual_class] += 1
-        self.arity_table[arity_key][actual_class] += 1
-        self.global_counts[actual_class] += 1
+        if update:
+            self.table[key][actual_class] += 1
+            self.head_table[head][actual_class] += 1
+            self.arity_table[arity_key][actual_class] += 1
+            self.global_counts[actual_class] += 1
 
         if predicted_class is None:
             return "new"

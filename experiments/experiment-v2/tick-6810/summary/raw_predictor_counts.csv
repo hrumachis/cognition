@@ -1,0 +1,52 @@
+spine,klass,count
+S:0,stuck,1
+S:1,stuck,746
+S:1,novel,2492
+S:2,stuck,1699
+S:2,novel,204
+S:3,novel,1744
+S:3,copy_arg_0,74
+S:3,copy_arg_2,211
+S:3,copy_arg_1,58
+S:3,existing primitive S,10
+S:3,existing primitive K,6
+S:3,diverged:SIZE_LIMIT,5
+K:0,stuck,1
+K:1,stuck,595
+K:1,novel,1204
+K:2,copy_arg_0,1518
+K:2,copy_arg_1,16
+K:2,existing primitive S,16
+K:2,existing primitive K,16
+K:2,novel,56
+K:3,novel,292
+K:3,copy_arg_1,20
+K:3,copy_arg_2,14
+K:3,existing primitive S,9
+K:3,existing primitive K,9
+A0008:0,stuck,1
+A0008:1,copy_arg_2,1
+A0008:1,copy_arg_0,1
+A0001:1,stuck,16
+A0001:1,novel,4
+A0001:2,novel,42
+S:4,novel,96
+S:4,copy_arg_0,12
+S:4,copy_arg_2,9
+S:4,copy_arg_1,9
+S:4,copy_arg_3,9
+S:4,existing primitive S,1
+K:4,novel,76
+K:4,copy_arg_1,10
+K:4,copy_arg_0,24
+K:4,copy_arg_2,32
+K:4,copy_arg_3,2
+A0001:3,novel,8
+S:5,novel,20
+S:5,copy_arg_0,6
+S:5,copy_arg_3,3
+S:5,copy_arg_1,3
+K:5,novel,24
+K:5,copy_arg_0,4
+K:5,copy_arg_2,2
+K:5,copy_arg_1,2

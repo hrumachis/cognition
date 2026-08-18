@@ -168,6 +168,7 @@ def observe_program(
     generator: str,
     predictor=None,
     library=None,
+    predictor_update: bool = True,
 ) -> list[Behavior]:
     """Prequential probes: predict → execute → score → learn, per context."""
     expanded = expand_references(program, lookup)
@@ -190,6 +191,7 @@ def observe_program(
                     library,
                     predicted=pred_term,
                     predicted_class=pred_class,
+                    update=predictor_update,
                 )
             bclass = classify_outcome(applied, result.term, result.status, result.steps)
             beh = Behavior(

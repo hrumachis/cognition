@@ -1,0 +1,4 @@
+id,status,definition,definition_size,parents,depth,discovery_tick,discovery_context,historical_dl_gain,historical_occurrences,future_reuse,g1_reuse,natural_future_reuse,heldout_reuse,future_dl_gain,behavior_class,normal_form
+A0001,active,S (K S),5,,1,10,probation@tick10,13.0,5,406,0,406,0,9.0,stuck,S (K S)
+A0008,active,S K (K (S K)),9,,1,80,probation@tick80,37.0,6,9,0,9,0,5.0,identity,S K (K (S K))
+A0472,active,S (S (S S) (K S)) S,13,,1,4720,probation@tick4720,57.0,6,0,0,0,0,9.0,stuck,S (S (S S) (K S)) S

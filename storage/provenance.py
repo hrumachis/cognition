@@ -1,0 +1,123 @@
+"""Experimental provenance. Storage-side so cognition stays process-free."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from cognition.protocol import (
+    HOLDOUT_N,
+    HOLDOUT_SALT,
+    HOLDOUT_SIZE,
+    PROTOCOL_VERSION,
+    SIZE11_TICK,
+)
+from core.limits import (
+    BIND_COST,
+    MIN_ABSTRACTION_SIZE,
+    MIN_DL_GAIN,
+    MIN_OCCURRENCES,
+    Limits,
+)
+
+
+@dataclass(frozen=True)
+class Provenance:
+    protocol: str
+    commit: str
+    dirty: bool
+    seed: int
+    config: dict
+    config_hash: str
+
+    def to_obj(self) -> dict:
+        return {
+            "protocol": self.protocol,
+            "commit": self.commit,
+            "dirty": self.dirty,
+            "seed": self.seed,
+            "config": self.config,
+            "config_hash": self.config_hash,
+        }
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def full_sha() -> str:
+    try:
+        git = repo_root() / ".git"
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+        if head.startswith("ref:"):
+            ref = head.split(" ", 1)[1].strip()
+            sha = (git / ref).read_text(encoding="utf-8").strip()
+        else:
+            sha = head
+        return sha if len(sha) >= 40 else sha
+    except OSError:
+        return ""
+
+
+def is_dirty() -> bool:
+    try:
+        out = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo_root(),
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if out.returncode != 0:
+            return True
+        return bool(out.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def canonical_config(limits: Limits, seed: int) -> dict:
+    return {
+        "protocol": PROTOCOL_VERSION,
+        "seed": int(seed),
+        "size11_tick": SIZE11_TICK,
+        "holdout_size": HOLDOUT_SIZE,
+        "holdout_n": HOLDOUT_N,
+        "holdout_salt": HOLDOUT_SALT,
+        "bind_cost": BIND_COST,
+        "min_abstraction_size": MIN_ABSTRACTION_SIZE,
+        "min_occurrences": MIN_OCCURRENCES,
+        "min_dl_gain": MIN_DL_GAIN,
+        "limits": asdict(limits),
+    }
+
+
+def config_hash(config: dict) -> str:
+    blob = json.dumps(config, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def collect_provenance(limits: Limits, seed: int = 0) -> Provenance:
+    cfg = canonical_config(limits, seed)
+    return Provenance(
+        protocol=PROTOCOL_VERSION,
+        commit=full_sha(),
+        dirty=is_dirty(),
+        seed=int(seed),
+        config=cfg,
+        config_hash=config_hash(cfg),
+    )
+
+
+def refuse_if_official(official: bool, provenance: Provenance) -> str | None:
+    if official and provenance.dirty:
+        return (
+            "official run refused: working tree is dirty. "
+            "commit or stash changes, or omit --official"
+        )
+    if official and len(provenance.commit) < 40:
+        return "official run refused: could not read a full 40-character commit SHA"
+    return None

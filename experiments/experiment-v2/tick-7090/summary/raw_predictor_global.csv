@@ -1,0 +1,10 @@
+klass,count
+copy_arg_0,1781
+copy_arg_1,118
+copy_arg_2,269
+copy_arg_3,14
+diverged:SIZE_LIMIT,5
+existing primitive K,31
+existing primitive S,36
+novel,6471
+stuck,3130

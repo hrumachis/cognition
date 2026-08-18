@@ -1,0 +1,112 @@
+table,key,class,count
+spine,A0001:1,novel,4
+spine,A0001:1,stuck,16
+spine,A0001:2,novel,42
+spine,A0001:3,novel,8
+spine,A0008:0,stuck,1
+spine,A0008:1,copy_arg_0,1
+spine,A0008:1,copy_arg_2,1
+spine,K:0,stuck,1
+spine,K:1,novel,1204
+spine,K:1,stuck,595
+spine,K:2,copy_arg_0,1518
+spine,K:2,copy_arg_1,16
+spine,K:2,existing primitive K,16
+spine,K:2,existing primitive S,16
+spine,K:2,novel,56
+spine,K:3,copy_arg_1,20
+spine,K:3,copy_arg_2,14
+spine,K:3,existing primitive K,9
+spine,K:3,existing primitive S,9
+spine,K:3,novel,292
+spine,K:4,copy_arg_0,24
+spine,K:4,copy_arg_1,10
+spine,K:4,copy_arg_2,32
+spine,K:4,copy_arg_3,2
+spine,K:4,novel,76
+spine,K:5,copy_arg_0,4
+spine,K:5,copy_arg_1,2
+spine,K:5,copy_arg_2,2
+spine,K:5,novel,24
+spine,S:0,stuck,1
+spine,S:1,novel,2492
+spine,S:1,stuck,746
+spine,S:2,novel,204
+spine,S:2,stuck,1699
+spine,S:3,copy_arg_0,74
+spine,S:3,copy_arg_1,58
+spine,S:3,copy_arg_2,211
+spine,S:3,diverged:SIZE_LIMIT,5
+spine,S:3,existing primitive K,6
+spine,S:3,existing primitive S,10
+spine,S:3,novel,1744
+spine,S:4,copy_arg_0,12
+spine,S:4,copy_arg_1,9
+spine,S:4,copy_arg_2,9
+spine,S:4,copy_arg_3,9
+spine,S:4,existing primitive S,1
+spine,S:4,novel,96
+spine,S:5,copy_arg_0,6
+spine,S:5,copy_arg_1,3
+spine,S:5,copy_arg_3,3
+spine,S:5,novel,20
+head,A0001,novel,54
+head,A0001,stuck,16
+head,A0008,copy_arg_0,1
+head,A0008,copy_arg_2,1
+head,A0008,stuck,1
+head,K,copy_arg_0,1546
+head,K,copy_arg_1,48
+head,K,copy_arg_2,48
+head,K,copy_arg_3,2
+head,K,existing primitive K,25
+head,K,existing primitive S,25
+head,K,novel,1652
+head,K,stuck,596
+head,S,copy_arg_0,92
+head,S,copy_arg_1,70
+head,S,copy_arg_2,220
+head,S,copy_arg_3,12
+head,S,diverged:SIZE_LIMIT,5
+head,S,existing primitive K,6
+head,S,existing primitive S,11
+head,S,novel,4556
+head,S,stuck,2446
+arity,0,stuck,3
+arity,1,copy_arg_0,1
+arity,1,copy_arg_2,1
+arity,1,novel,3700
+arity,1,stuck,1357
+arity,2,copy_arg_0,1518
+arity,2,copy_arg_1,16
+arity,2,existing primitive K,16
+arity,2,existing primitive S,16
+arity,2,novel,302
+arity,2,stuck,1699
+arity,3,copy_arg_0,74
+arity,3,copy_arg_1,78
+arity,3,copy_arg_2,225
+arity,3,diverged:SIZE_LIMIT,5
+arity,3,existing primitive K,15
+arity,3,existing primitive S,19
+arity,3,novel,2044
+arity,4,copy_arg_0,36
+arity,4,copy_arg_1,19
+arity,4,copy_arg_2,41
+arity,4,copy_arg_3,11
+arity,4,existing primitive S,1
+arity,4,novel,172
+arity,5,copy_arg_0,10
+arity,5,copy_arg_1,5
+arity,5,copy_arg_2,2
+arity,5,copy_arg_3,3
+arity,5,novel,44
+majority,,copy_arg_0,1639
+majority,,copy_arg_1,118
+majority,,copy_arg_2,269
+majority,,copy_arg_3,14
+majority,,diverged:SIZE_LIMIT,5
+majority,,existing primitive K,31
+majority,,existing primitive S,36
+majority,,novel,6262
+majority,,stuck,3059

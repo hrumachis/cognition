@@ -7,6 +7,8 @@
     python main.py --ticks 1000
     python main.py --ablate --freeze-tick 150 --budget 80
     python main.py --eval --eval-budget 80
+    python main.py --confirm
+    python main.py --official --ticks 3238
 """
 
 from __future__ import annotations
@@ -17,13 +19,15 @@ import sys
 from pathlib import Path
 
 from cognition.ablation import format_report, run_ablation
-from cognition.evaluate import evaluate_future, format_eval
+from cognition.evaluate import evaluate_future, evaluate_holdout, format_confirm, format_eval
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
-from cognition.protocol import PROTOCOL_VERSION, source_commit
+from cognition.protocol import PROTOCOL_VERSION, SIZE11_TICK
+from storage.provenance import collect_provenance, refuse_if_official
 from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, Limits
 from storage.checkpoint import CheckpointStore
 from storage.events import EventLog
+from storage.snapshot import export_snapshot, snapshot_dir
 from storage.sqlite_store import SqliteStateStore, migrate_json_to_sqlite
 
 
@@ -36,8 +40,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--state-dir", type=Path, default=Path("state"), help="checkpoint directory")
     p.add_argument("--seed", type=int, default=0, help="deterministic seed (reserved)")
     p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
-    p.add_argument("--eval", action="store_true", help="held-out G0 eval of a checkpoint; does not write it")
+    p.add_argument("--eval", action="store_true", help="training-diagnostic G0 eval; does not write the checkpoint")
     p.add_argument("--eval-budget", type=int, default=80, help="held-out G0 candidates for --eval")
+    p.add_argument("--confirm", action="store_true", help="size-13 holdout confirmation; does not write the checkpoint")
+    p.add_argument("--official", action="store_true", help="refuse to run if the working tree is dirty")
+    p.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="export experiments/<protocol>/tick-N snapshot and exit",
+    )
+    p.add_argument(
+        "--snapshot-root",
+        type=Path,
+        default=Path("."),
+        help="root for experiments/ snapshots",
+    )
+    p.add_argument("--snapshot-notes", type=str, default="", help="notes field in snapshot manifest")
     p.add_argument("--freeze-tick", type=int, default=150, help="ablation freeze tick")
     p.add_argument("--budget", type=int, default=80, help="ablation candidate budget per arm")
     p.add_argument("--controls", type=int, default=1, help="random/shuffled ablation replicates")
@@ -76,7 +94,15 @@ def print_status(state: CognitiveState) -> None:
     )
     print(f"tick: {state.tick}")
     print(f"cognitive version: {state.version}")
-    print(f"protocol: {PROTOCOL_VERSION}  commit={source_commit()}")
+    print(f"protocol: {PROTOCOL_VERSION}")
+    try:
+        prov = collect_provenance(make_limits(), state.seed)
+        print(
+            f"commit: {prov.commit} dirty={str(prov.dirty).lower()} "
+            f"config={prov.config_hash}"
+        )
+    except Exception:
+        pass
     print(
         f"generator: mode={state.search.mode} active={state.search.active} "
         f"G0 size={state.search.g0.size} idx={state.search.g0.index} "
@@ -299,6 +325,27 @@ def _print_retire(events: list[StepEvent], tick: int) -> None:
         print(f"[tick {_fmt_tick(tick)}] RETIRE {ident} {' '.join(extras)}")
 
 
+def _write_exit_snapshot(
+    state: CognitiveState,
+    limits: Limits,
+    state_dir: Path,
+    notes: str,
+) -> Path | None:
+    try:
+        dest = snapshot_dir(Path("."), PROTOCOL_VERSION, state.tick)
+        sqlite_path = state_dir / "state.sqlite"
+        return export_snapshot(
+            state,
+            limits,
+            sqlite_path if sqlite_path.exists() else None,
+            dest,
+            notes=notes,
+        )
+    except OSError as exc:
+        print(f"snapshot failed: {exc}")
+        return None
+
+
 def persist_events(log: EventLog, events: list[StepEvent], tick: int) -> None:
     for ev in events:
         log.append(ev.kind, tick, **ev.payload)
@@ -368,9 +415,12 @@ def run_session(
         log.flush()
         log.close()
         store.close()
+        snap = _write_exit_snapshot(state, limits, state_dir, notes="session exit")
         if report:
             print()
             print_status(state)
+            if snap is not None:
+                print(f"snapshot: {snap}")
     return state
 
 
@@ -381,6 +431,11 @@ def main(argv: list[str] | None = None) -> int:
         pass
     args = parse_args(argv)
     state_dir: Path = args.state_dir
+    if args.official:
+        reason = refuse_if_official(True, collect_provenance(make_limits(), args.seed))
+        if reason:
+            print(reason)
+            return 2
     if args.ablate:
         limits = make_limits()
         report = run_ablation(
@@ -392,6 +447,21 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(format_report(report))
         return 0
+    if args.snapshot:
+        store, state = load_or_init(state_dir, args.seed)
+        try:
+            dest = snapshot_dir(args.snapshot_root, PROTOCOL_VERSION, state.tick)
+            export_snapshot(
+                state,
+                make_limits(),
+                store.path if store.path.exists() else None,
+                dest,
+                notes=args.snapshot_notes or "manual snapshot",
+            )
+        finally:
+            store.close()
+        print(f"snapshot: {dest}")
+        return 0
     if args.eval:
         store, state = load_or_init(state_dir, args.seed)
         try:
@@ -399,6 +469,20 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             store.close()
         print(format_eval(ev))
+        return 0
+    if args.confirm:
+        store, state = load_or_init(state_dir, args.seed)
+        try:
+            if args.official and state.tick < SIZE11_TICK:
+                print(
+                    f"official confirm refused: tick {state.tick} < {SIZE11_TICK} "
+                    "(size-11 training not finished)"
+                )
+                return 2
+            report = evaluate_holdout(state, limits=make_limits(), seed=args.seed)
+        finally:
+            store.close()
+        print(format_confirm(report))
         return 0
     if args.status:
         try:

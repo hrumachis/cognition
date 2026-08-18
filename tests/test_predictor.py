@@ -50,6 +50,16 @@ class TestStructuralPredictor(unittest.TestCase):
         self.assertGreater(pred.baseline_log_loss_bits, 0)
         self.assertLessEqual(pred.log_loss_bits, pred.baseline_log_loss_bits + 1e-9)
 
+    def test_frozen_observe_does_not_update_tables(self) -> None:
+        pred = Predictor()
+        lib = Library()
+        pred.observe(app(K(), S(), K()), S(), "NORMAL", 1, lib, update=True)
+        before = {k: dict(v) for k, v in pred.table.items()}
+        bits = pred.log_loss_bits
+        pred.observe(app(K(), K(), S()), K(), "NORMAL", 1, lib, update=False)
+        self.assertEqual({k: dict(v) for k, v in pred.table.items()}, before)
+        self.assertGreater(pred.log_loss_bits, bits)
+
     def test_first_observation_is_scored(self) -> None:
         pred = Predictor()
         pred.observe(app(K(), S(), K()), S(), "NORMAL", 1, Library())

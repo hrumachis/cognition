@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from cognition.abstraction import archive_dl
 from cognition.evolution import cognitive_step
 from cognition.g1 import available_count
-from cognition.library import Library
+from cognition.library import Abstraction, Library
+from cognition.probation import ProbationTrial
 from cognition.protocol import PROTOCOL_VERSION, source_commit
 from cognition.state import CognitiveState
 from core.limits import Limits
@@ -122,6 +123,64 @@ def library_random_matched(library: Library, seed: int) -> Library:
         item.definition = _random_sk_term(item.definition_size, rng)
         item.parents = ()
     return trial
+
+
+def library_rejected_matched(
+    library: Library,
+    trials: list[ProbationTrial],
+    seed: int = 0,
+) -> Library:
+    """Promoted-size-matched library from probation failures.
+
+    Asks whether names that survived the future test compress unseen Y
+    better than historically plausible chunks that failed it.
+    """
+    rejected = [t for t in trials if t.verdict == "reject"]
+    promoted = library.promoted_items()
+    trial = Library()
+    if not promoted or not rejected:
+        return trial
+    used: set[str] = set()
+    rng = random.Random(seed)
+    pool = list(rejected)
+    rng.shuffle(pool)
+    for item in promoted:
+        pick = _best_rejected(item, pool, used)
+        if pick is None:
+            continue
+        used.add(pick.id)
+        name = trial.allocate_id()
+        trial.install(
+            Abstraction(
+                id=name,
+                definition=pick.definition,
+                parents=(),
+                discovery_tick=pick.proposal_tick,
+                discovery_context="rejected-matched",
+                dl_gain=pick.historical_dl_gain,
+                discovery_occurrences=pick.historical_occurrences,
+                behavior_class=pick.behavior_class,
+            )
+        )
+    return trial
+
+
+def _best_rejected(
+    item: Abstraction,
+    pool: list[ProbationTrial],
+    used: set[str],
+) -> ProbationTrial | None:
+    candidates = [t for t in pool if t.id not in used]
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda t: (
+            abs(term_size(t.definition) - item.definition_size),
+            abs(t.historical_occurrences - item.discovery_occurrences),
+            t.id,
+        ),
+    )
 
 
 def library_shuffled(library: Library, seed: int) -> Library:
@@ -280,12 +339,14 @@ def run_ablation(
     real_lib = frozen.library
     rand_lib = library_random_matched(frozen.library, seed + 1)
     shuf_lib = library_shuffled(frozen.library, seed + 2)
-    matched = min(
-        budget,
+    rej_lib = library_rejected_matched(frozen.library, frozen.probation_log, seed + 3)
+    avail = [
         available_count(real_lib, seen),
         available_count(rand_lib, seen),
-        available_count(shuf_lib, seen),
-    )
+    ]
+    if rej_lib.promoted_items():
+        avail.append(available_count(rej_lib, seen))
+    matched = min([budget, *avail])
 
     jobs = [
         {"key": "g0", "frozen": frozen, "mode": "g0", "budget": matched, "limits": limits, "override": None, "label": "G0"},
@@ -299,6 +360,20 @@ def run_ablation(
             "override": rand_lib,
             "label": "G1(random)",
         },
+    ]
+    if rej_lib.promoted_items():
+        jobs.append(
+            {
+                "key": "g1_rejected",
+                "frozen": frozen,
+                "mode": "g1",
+                "budget": matched,
+                "limits": limits,
+                "override": rej_lib,
+                "label": "G1(rejected)",
+            }
+        )
+    diagnostic_jobs = [
         {
             "key": "g1_shuffled",
             "frozen": frozen,
@@ -329,12 +404,13 @@ def run_ablation(
 
     if parallel:
         scored = map_ordered(_arm_job, jobs, workers=len(jobs))
-        sanity_scored = [_arm_job(job) for job in sanity_jobs]
+        extra = [_arm_job(job) for job in sanity_jobs + diagnostic_jobs]
     else:
         scored = [_arm_job(job) for job in jobs]
-        sanity_scored = [_arm_job(job) for job in sanity_jobs]
+        extra = [_arm_job(job) for job in sanity_jobs + diagnostic_jobs]
 
     arms = {key: result for key, result in scored}
+    extra_map = {key: result for key, result in extra}
     random_summary = shuffled_summary = None
     if n_controls > 1 and matched > 0:
         random_summary, shuffled_summary = _control_replicates(
@@ -349,7 +425,7 @@ def run_ablation(
         protocol=PROTOCOL_VERSION,
         source_commit=source_commit(),
         arms=arms,
-        sanity={key: result for key, result in sanity_scored},
+        sanity=extra_map,
         random_controls=random_summary,
         shuffled_controls=shuffled_summary,
     )
@@ -412,7 +488,7 @@ def _std(xs: list[float]) -> float:
 
 
 def format_report(report: AblationReport) -> str:
-    order = ["g0", "g1", "g1_random", "g1_shuffled"]
+    order = ["g0", "g1", "g1_random", "g1_rejected"]
     arms = [report.arms[k] for k in order if k in report.arms]
     headers = [a.name for a in arms]
     width = 14
@@ -459,11 +535,18 @@ def format_report(report: AblationReport) -> str:
                 cells.append(f"{val:>{width}}")
         lines.append(f"{label:<24}{''.join(cells)}")
     empty = report.sanity.get("g1_empty")
+    shuffled = report.sanity.get("g1_shuffled")
     if empty is not None:
         lines.append("")
         lines.append(
             f"sanity G1(empty): candidates={empty.candidates} exhausted={empty.exhausted} "
             "(not in the equal-budget table)"
+        )
+    if shuffled is not None:
+        lines.append(
+            f"diagnostic G1(shuffled): candidates={shuffled.candidates} "
+            f"nontriv={shuffled.novel_nontrivial}  "
+            "(name-order diagnostic only; not an H1 compression null)"
         )
     if report.random_controls is not None:
         rc, sc = report.random_controls, report.shuffled_controls

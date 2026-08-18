@@ -1,6 +1,6 @@
 # Experiment v1
 
-Frozen confirmatory protocol. Do not change these rules during the size-11 run.
+Historical. Official claims use [`experiment-v2.md`](experiment-v2.md). This document is not silently updated.
 
 ## Identity
 
