@@ -17,7 +17,8 @@ from cognition.proposal_model import ProposalModel
 from cognition.state import CognitiveState
 from core.limits import Limits
 from core.schema import is_schema_pattern, n_schema_vars
-from core.term import pretty
+from cognition.abstraction import archive_dl
+from core.term import pretty, term_size
 from storage.provenance import collect_provenance
 
 
@@ -181,6 +182,7 @@ def _meta_row(
         "g0_skipped_seen": state.search.g0.skipped_seen,
         "g1_emitted": state.search.g1_emitted,
         "notes": notes,
+        **_training_dl_fields(state),
     }
 
 
@@ -342,6 +344,17 @@ def _search_row(state: CognitiveState) -> dict:
     }
 
 
+def _training_dl_fields(state: CognitiveState) -> dict:
+    outcomes = state.archive.outcome_terms()
+    dl_y = sum(term_size(t) for t in outcomes) or 1
+    dl_y_given_l = archive_dl(outcomes, state.library) if outcomes else 1
+    return {
+        "dl_y": dl_y,
+        "dl_y_given_l": dl_y_given_l,
+        "compression_ratio": round(dl_y / max(dl_y_given_l, 1), 4),
+    }
+
+
 def _stats_row(state: CognitiveState, proposal_compute: str | None = None) -> dict:
     s = state.stats
     row = {
@@ -375,6 +388,7 @@ def _stats_row(state: CognitiveState, proposal_compute: str | None = None) -> di
         "proposal_exact_score_calls": s.proposal_exact_score_calls,
         "proposal_exact_score_compressions": s.proposal_exact_score_compressions,
         "proposal_compute": s.proposal_compute,
+        **_training_dl_fields(state),
     }
     if proposal_compute == "unavailable":
         for key in (

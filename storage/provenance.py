@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from cognition.protocol import (
@@ -64,6 +64,48 @@ def full_sha() -> str:
         return ""
 
 
+def _unquote_porcelain_path(path: str) -> str:
+    path = path.strip()
+    if len(path) >= 2 and path[0] == '"' and path[-1] == '"':
+        path = path[1:-1].encode("utf-8").decode("unicode_escape")
+    return path.replace("\\", "/")
+
+
+def porcelain_paths(line: str) -> list[str]:
+    """Extract path(s) from one `git status --porcelain` line."""
+    if not line or len(line) < 4:
+        return []
+    rest = line[3:]
+    if " -> " in rest:
+        src, dst = rest.split(" -> ", 1)
+        return [_unquote_porcelain_path(src), _unquote_porcelain_path(dst)]
+    return [_unquote_porcelain_path(rest)]
+
+
+def is_generated_run_artifact(path: str) -> bool:
+    """Tracked experiment outputs that official runs are allowed to create.
+
+    experiments/*/runs/*/run.json
+    experiments/*/runs/*/checkpoints/**
+    """
+    parts = path.replace("\\", "/").split("/")
+    if len(parts) < 5 or parts[0] != "experiments" or parts[2] != "runs":
+        return False
+    if len(parts) == 5 and parts[4] == "run.json":
+        return True
+    return len(parts) >= 5 and parts[4] == "checkpoints"
+
+
+def dirty_from_porcelain(text: str) -> bool:
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        for path in porcelain_paths(line):
+            if path and not is_generated_run_artifact(path):
+                return True
+    return False
+
+
 def is_dirty() -> bool:
     try:
         out = subprocess.run(
@@ -76,9 +118,23 @@ def is_dirty() -> bool:
         )
         if out.returncode != 0:
             return True
-        return bool(out.stdout.strip())
+        return dirty_from_porcelain(out.stdout)
     except (OSError, subprocess.SubprocessError):
         return True
+
+
+def limits_from_config(config: dict | None) -> Limits | None:
+    if not isinstance(config, dict):
+        return None
+    raw = config.get("limits")
+    if not isinstance(raw, dict):
+        return None
+    allowed = {f.name for f in fields(Limits)}
+    kwargs = {k: v for k, v in raw.items() if k in allowed}
+    try:
+        return Limits(**kwargs)
+    except TypeError:
+        return None
 
 
 def canonical_config(limits: Limits, seed: int) -> dict:

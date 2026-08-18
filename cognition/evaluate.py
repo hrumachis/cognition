@@ -23,7 +23,7 @@ from core.limits import Limits
 from core.reducer import reduce_term
 from core.term import expand_references, pretty as pretty_term, term_size
 from storage.objects import content_hash
-from storage.provenance import collect_provenance
+from storage.provenance import collect_provenance, limits_from_config
 
 
 @dataclass
@@ -166,6 +166,22 @@ def evaluate_future(
     )
 
 
+def report_provenance(frozen: CognitiveState, limits: Limits, seed: int) -> tuple[str, bool, str]:
+    """Prefer the frozen run identity over the current working tree."""
+    if frozen.run_commit and frozen.run_config_hash:
+        dirty = False if frozen.dirty_at_start is None else bool(frozen.dirty_at_start)
+        return frozen.run_commit, dirty, frozen.run_config_hash
+    provenance = collect_provenance(limits, seed)
+    return provenance.commit, provenance.dirty, provenance.config_hash
+
+
+def limits_for_frozen(frozen: CognitiveState, fallback: Limits | None = None) -> Limits:
+    reconstructed = limits_from_config(frozen.run_config)
+    if reconstructed is not None:
+        return reconstructed
+    return fallback if fallback is not None else Limits()
+
+
 def evaluate_holdout(
     frozen: CognitiveState,
     limits: Limits | None = None,
@@ -173,8 +189,8 @@ def evaluate_holdout(
     n_controls: int = HOLDOUT_CONTROL_REPLICATES,
 ) -> ConfirmReport:
     """Primary confirmation: predeclared size-15 sample. Does not mutate frozen."""
-    limits = limits or Limits()
-    provenance = collect_provenance(limits, seed)
+    limits = limits_for_frozen(frozen, limits)
+    commit, dirty, cfg_hash = report_provenance(frozen, limits, seed)
     pred_frozen = copy.deepcopy(frozen.predictor)
     pred_preq = copy.deepcopy(frozen.predictor)
     lookup = frozen.library.lookup
@@ -200,9 +216,9 @@ def evaluate_holdout(
     computed = [b for b in behaviors if b.computed]
     return ConfirmReport(
         protocol=PROTOCOL_VERSION,
-        source_commit=provenance.commit,
-        dirty=provenance.dirty,
-        config_hash=provenance.config_hash,
+        source_commit=commit,
+        dirty=dirty,
+        config_hash=cfg_hash,
         freeze_tick=frozen.tick,
         holdout_n=HOLDOUT_N,
         promoted=len(frozen.library.promoted_items()),

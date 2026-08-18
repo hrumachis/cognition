@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cognition.evaluate import evaluate_future
+from cognition.evaluate import evaluate_future, limits_for_frozen, report_provenance
 from cognition.evolution import cognitive_step
 from cognition.state import CognitiveState
 from core.limits import Limits
@@ -41,3 +41,20 @@ class TestEvaluate(unittest.TestCase):
         self.assertTrue(hasattr(report, "novel_computed"))
         self.assertTrue(hasattr(report, "dl_y_given_rejected"))
         self.assertLessEqual(report.novel_computed, report.computed)
+
+    def test_confirm_provenance_uses_frozen_run_identity(self) -> None:
+        from storage.provenance import canonical_config, config_hash
+
+        state = CognitiveState(seed=0)
+        limits = Limits(allow_schemas=False, use_v3_prior=True)
+        state.run_commit = "a" * 40
+        state.run_config = canonical_config(limits, 0)
+        state.run_config_hash = config_hash(state.run_config)
+        state.dirty_at_start = False
+        commit, dirty, cfg_hash = report_provenance(state, Limits(), seed=0)
+        self.assertEqual(commit, "a" * 40)
+        self.assertFalse(dirty)
+        self.assertEqual(cfg_hash, state.run_config_hash)
+        reconstructed = limits_for_frozen(state, Limits())
+        self.assertFalse(reconstructed.allow_schemas)
+        self.assertTrue(reconstructed.use_v3_prior)

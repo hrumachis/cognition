@@ -47,10 +47,12 @@ Do not loosen `τ`, shrink `MIN_OCCURRENCES`, inflate the probation window, hard
 ## How to run
 
 ```bash
-python main.py --run-id pilot-P --reset --ticks 1000 --v3-prior
-python main.py --run-id pilot-E --reset --ticks 1000 --v3-prior --exact-only
 python main.py --run-id official-P --official --reset --train-only
 python main.py --run-id official-E --official --reset --train-only --exact-only
+python main.py --run-id official-P --official --confirm --controls 20
+python main.py --run-id official-E --official --confirm --controls 20
 ```
 
-Each `--run-id` lives under `experiments/experiment-v4/runs/<id>/`: `run.json` (frozen at start), ignored `live/` runtime, and committed `checkpoints/tick-N/summary/*.csv`. `--state-dir` remains for tests and one-off work.
+Train both arms before either confirmation. `--confirm` with `--run-id` writes `confirm.txt`, `summary/confirm_detail.csv`, and `summary/leave_one_out.csv` into the completion checkpoint. Official confirmation uses 20 controls unless `--controls` is set.
+
+Each `--run-id` lives under `experiments/experiment-v4/runs/<id>/`: `run.json` (frozen at start), ignored `live/` runtime, and committed `checkpoints/tick-N/summary/*.csv`. Generated `run.json` and `checkpoints/**` do not count as source dirtiness for `--official`. `--state-dir` remains for tests and one-off work.

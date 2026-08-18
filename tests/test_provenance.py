@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 import unittest
-from core.limits import DEFAULT_LIMITS
-from storage.provenance import collect_provenance, config_hash, refuse_if_official
+from core.limits import DEFAULT_LIMITS, Limits
+from storage.provenance import (
+    collect_provenance,
+    config_hash,
+    dirty_from_porcelain,
+    is_generated_run_artifact,
+    limits_from_config,
+    refuse_if_official,
+)
 
 
 class TestProvenance(unittest.TestCase):
@@ -39,3 +46,41 @@ class TestProvenance(unittest.TestCase):
             config_hash=prov.config_hash,
         )
         self.assertIsNotNone(refuse_if_official(True, short))
+
+    def test_generated_run_artifacts_are_not_source_dirt(self) -> None:
+        self.assertTrue(
+            is_generated_run_artifact("experiments/experiment-v4/runs/official-P/run.json")
+        )
+        self.assertTrue(
+            is_generated_run_artifact(
+                "experiments/experiment-v4/runs/official-P/checkpoints/tick-500/summary/stats.csv"
+            )
+        )
+        self.assertFalse(is_generated_run_artifact("cognition/evaluate.py"))
+        self.assertFalse(
+            is_generated_run_artifact("experiments/experiment-v3/proposal_prior.json")
+        )
+        self.assertFalse(is_generated_run_artifact("docs/experiment-v4.md"))
+        self.assertFalse(
+            is_generated_run_artifact("experiments/experiment-v4/runs/official-P/live/state.sqlite")
+        )
+        porcelain = (
+            "?? experiments/experiment-v4/runs/official-P/run.json\n"
+            "?? experiments/experiment-v4/runs/official-P/checkpoints/tick-500/manifest.json\n"
+            " M experiments/experiment-v4/runs/official-P/run.json\n"
+        )
+        self.assertFalse(dirty_from_porcelain(porcelain))
+        self.assertTrue(dirty_from_porcelain(porcelain + " M cognition/evaluate.py\n"))
+        self.assertTrue(
+            dirty_from_porcelain(" M experiments/experiment-v3/proposal_prior.json\n")
+        )
+
+    def test_limits_from_config_roundtrip(self) -> None:
+        from dataclasses import asdict
+
+        limits = Limits(allow_schemas=False, use_v3_prior=True, max_generated_size=13)
+        got = limits_from_config({"limits": asdict(limits)})
+        self.assertIsNotNone(got)
+        self.assertFalse(got.allow_schemas)
+        self.assertTrue(got.use_v3_prior)
+        self.assertEqual(got.max_generated_size, 13)

@@ -52,8 +52,8 @@ Training-diagnostic ablation (G0, G1(real), G1(random), G1(rejected-matched) at 
 ```bash
 python main.py --ablate --freeze-tick 150 --budget 80
 python main.py --eval --eval-budget 80
-python main.py --confirm
-python main.py --official --confirm
+python main.py --confirm --controls 20
+python main.py --run-id official-P --official --confirm --controls 20
 ```
 
 DISCOVERY is only natural or held-out G0 reuse — never G1 instantiating the name it just learned. The primary transfer number is **DL(Y_future | L_T)**, not two-part DL including the library.
@@ -66,6 +66,8 @@ No install, no API keys, no Docker, no models.
 python main.py --run-id pilot-P --reset --ticks 1000 --v3-prior
 python main.py --status --run-id pilot-P
 python main.py --official --reset --train-only --run-id official-P
+python main.py --official --reset --train-only --run-id official-E --exact-only
+python main.py --run-id official-P --official --confirm --controls 20
 ```
 
 Tests:

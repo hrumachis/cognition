@@ -148,3 +148,53 @@ class TestRunLayout(unittest.TestCase):
             meta = (dest / "summary" / "meta.csv").read_text(encoding="utf-8")
             self.assertIn("experiment-v3", meta)
             self.assertNotIn("experiment-v4", meta)
+
+    def test_confirm_writes_into_run_checkpoint(self) -> None:
+        from cognition.evaluate import ConfirmReport
+        from cognition.protocol import HOLDOUT_CONTROL_REPLICATES
+        from main import _write_confirm_files, confirm_control_count
+
+        self.assertEqual(confirm_control_count(None), HOLDOUT_CONTROL_REPLICATES)
+        self.assertEqual(confirm_control_count(20), 20)
+        self.assertEqual(confirm_control_count(1), 1)
+        report = ConfirmReport(
+            protocol="experiment-v4",
+            source_commit="a" * 40,
+            dirty=False,
+            config_hash="b" * 64,
+            freeze_tick=12,
+            holdout_n=512,
+            promoted=1,
+            dl_y=10,
+            dl_y_given_l=8,
+            dl_y_given_empty=10,
+            dl_y_given_random=9,
+            dl_y_given_rejected=9,
+            computed=1,
+            nontrivial=0,
+            frozen_bits=1.0,
+            frozen_majority_bits=1.0,
+            frozen_raw_bits=1.0,
+            frozen_raw_majority_bits=1.0,
+            prequential_bits=1.0,
+            prequential_majority_bits=1.0,
+            training_complete=True,
+            leave_one_out=[
+                {
+                    "id": "A0001",
+                    "delta": 2,
+                    "historical_dl_gain": 4.0,
+                    "natural_future_reuse": 1,
+                    "definition": "S K K",
+                }
+            ],
+            confirm_detail=[{"program": "S K", "dl": 3}],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "tick-12"
+            _write_confirm_files(dest, report)
+            self.assertTrue((dest / "confirm.txt").exists())
+            text = (dest / "confirm.txt").read_text(encoding="utf-8")
+            self.assertIn("a" * 40, text)
+            self.assertTrue((dest / "summary" / "leave_one_out.csv").exists())
+            self.assertTrue((dest / "summary" / "confirm_detail.csv").exists())

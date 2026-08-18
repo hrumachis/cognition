@@ -20,11 +20,18 @@ import sys
 from pathlib import Path
 
 from cognition.ablation import format_report, run_ablation
-from cognition.evaluate import evaluate_future, evaluate_holdout, format_confirm, format_eval
+from cognition.evaluate import (
+    evaluate_future,
+    evaluate_holdout,
+    format_confirm,
+    format_eval,
+    limits_for_frozen,
+)
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
 from cognition.holdout import holdout_overlap, select_holdout
 from cognition.protocol import (
     EVAL_POINTS,
+    HOLDOUT_CONTROL_REPLICATES,
     OFFICIAL_G0_MAX_SIZE,
     PROTOCOL_VERSION,
     official_training_complete,
@@ -73,7 +80,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
     p.add_argument("--eval", action="store_true", help="training-diagnostic G0 eval; does not write the checkpoint")
     p.add_argument("--eval-budget", type=int, default=80, help="held-out G0 candidates for --eval")
-    p.add_argument("--confirm", action="store_true", help="size-15 holdout confirmation; does not write the checkpoint")
+    p.add_argument(
+        "--confirm",
+        action="store_true",
+        help="size-15 holdout confirmation; with --run-id writes confirm files into the run checkpoint",
+    )
     p.add_argument("--official", action="store_true", help="refuse to run if the working tree is dirty")
     p.add_argument(
         "--exact-only",
@@ -104,9 +115,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--snapshot-notes", type=str, default="", help="notes field in snapshot manifest")
     p.add_argument("--freeze-tick", type=int, default=150, help="ablation freeze tick")
     p.add_argument("--budget", type=int, default=80, help="ablation candidate budget per arm")
-    p.add_argument("--controls", type=int, default=1, help="random/shuffled ablation replicates")
+    p.add_argument(
+        "--controls",
+        type=int,
+        default=None,
+        help="control replicates (confirm default 20, ablate default 1)",
+    )
     p.add_argument("--mode", choices=("g0", "g1", "compete"), default="g0", help="live generator mode")
     return p.parse_args(argv)
+
+
+def confirm_control_count(explicit: int | None) -> int:
+    if explicit is None:
+        return HOLDOUT_CONTROL_REPLICATES
+    return max(1, int(explicit))
+
+
+def ablate_control_count(explicit: int | None) -> int:
+    if explicit is None:
+        return 1
+    return max(1, int(explicit))
 
 
 def _resume_guard(state, limits: Limits, *, official: bool) -> tuple[bool, str]:
@@ -490,6 +518,7 @@ def run_session(
     v3_prior: bool = False,
     train_only: bool = False,
     run_id: str = "",
+    n_controls: int = HOLDOUT_CONTROL_REPLICATES,
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
@@ -634,7 +663,9 @@ def run_session(
             if report:
                 print()
                 print("official horizon reached — running untouched size-15 confirmation")
-            conf = evaluate_holdout(state, limits=DEFAULT_LIMITS, seed=seed)
+            conf = evaluate_holdout(
+                state, limits=limits, seed=seed, n_controls=n_controls
+            )
             if report:
                 print(format_confirm(conf))
             if snap is not None:
@@ -743,7 +774,7 @@ def main(argv: list[str] | None = None) -> int:
                     limits=make_limits(official=args.official, exact_only=args.exact_only),
                     seed=args.seed,
                     frozen=frozen,
-                    n_controls=args.controls,
+                    n_controls=ablate_control_count(args.controls),
                 )
             else:
                 report = run_ablation(
@@ -751,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
                     budget=args.budget,
                     limits=make_limits(),
                     seed=args.seed,
-                    n_controls=args.controls,
+                    n_controls=ablate_control_count(args.controls),
                 )
         finally:
             store.close()
@@ -804,12 +835,25 @@ def main(argv: list[str] | None = None) -> int:
                     f"candidates={leak['candidate_overlap']} applied={leak['applied_overlap']}"
                 )
                 return 2
-            report = evaluate_holdout(
-                state, limits=make_limits(), seed=args.seed, n_controls=args.controls
+            limits = limits_for_frozen(
+                state,
+                make_limits(official=args.official, exact_only=args.exact_only),
             )
+            report = evaluate_holdout(
+                state,
+                limits=limits,
+                seed=args.seed,
+                n_controls=confirm_control_count(args.controls),
+            )
+            dest = None
+            if args.run_id:
+                dest = checkpoint_dir(args.run_id, state.tick)
+                _write_confirm_files(dest, report)
         finally:
             store.close()
         print(format_confirm(report))
+        if args.run_id and dest is not None:
+            print(f"confirm: {dest}")
         return 0
     if args.status:
         try:
@@ -841,6 +885,7 @@ def main(argv: list[str] | None = None) -> int:
         v3_prior=args.v3_prior,
         train_only=args.train_only,
         run_id=args.run_id,
+        n_controls=confirm_control_count(args.controls),
     )
     return 0
 
