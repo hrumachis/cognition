@@ -1,0 +1,2 @@
+id,blob
+1,"{""active"": ""G0"", ""enumerator"": {""alphabet"": [""S"", ""K""], ""index"": 51, ""max_size"": 11, ""size"": 11}, ""g0"": {""alphabet"": [""S"", ""K""], ""index"": 51, ""max_size"": 11, ""size"": 11}, ""g0_emitted"": 500, ""g1"": {""index"": 0, ""lib_sig"": []}, ""g1_emitted"": 0, ""mode"": ""g0"", ""promotions"": 0, ""turn"": 0}"

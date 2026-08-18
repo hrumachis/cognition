@@ -1,0 +1,38 @@
+spine,klass,count
+S:0,stuck,1
+S:1,stuck,202
+S:1,novel,348
+S:2,stuck,611
+S:2,novel,124
+S:3,novel,670
+S:3,copy_arg_0,70
+S:3,copy_arg_2,126
+S:3,copy_arg_1,28
+S:3,existing primitive S,9
+S:3,existing primitive K,5
+K:0,stuck,1
+K:1,stuck,202
+K:1,novel,348
+K:2,copy_arg_0,699
+K:2,copy_arg_1,4
+K:2,existing primitive S,2
+K:2,existing primitive K,2
+K:3,novel,108
+K:3,copy_arg_1,8
+K:3,copy_arg_2,2
+K:3,existing primitive S,1
+K:3,existing primitive K,1
+A0008:0,stuck,1
+A0008:1,copy_arg_2,1
+A0008:1,copy_arg_0,1
+A0001:1,stuck,16
+A0001:1,novel,4
+A0001:2,novel,34
+S:4,novel,12
+S:4,copy_arg_0,2
+S:4,copy_arg_2,1
+S:4,copy_arg_1,1
+K:4,novel,8
+K:4,copy_arg_1,2
+K:4,copy_arg_0,4
+K:4,copy_arg_2,2

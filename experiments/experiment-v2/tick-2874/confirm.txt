@@ -1,0 +1,15 @@
+confirm protocol=experiment-v2 commit=149ff15af840951a588d82756d2c1ba98e3908d8 dirty=True config=566656760f33 freeze=2874 holdout=512 promoted=2 training=incomplete (tick 2874 < 3238)
+H1 compression (size-13 holdout; shuffled is not a primary null)
+  DL(Y_13)           4056
+  DL(Y|L_real)       3808
+  DL(Y|empty)        4056
+  DL(Y|random)       4056
+  DL(Y|rejected)     3872
+H3 prediction
+  CL frozen compressed 813.58  (majority 1234.84)
+  CL frozen raw SK     806.33  (majority 1234.84)
+  CL prequential       807.78  (majority 1231.21)
+computed=577 nontrivial=567
+H1 leave-one-out (Δ = DL(Y|L\A) − DL(Y|L); larger means A carried more Y)
+  A0001 Δ=216 hist=13.0 natural=148 S (K S)
+  A0008 Δ=32 hist=37.0 natural=3 S K (K (S K))
