@@ -21,6 +21,7 @@ from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, Limits
 from storage.checkpoint import CheckpointStore
 from storage.events import EventLog
+from storage.sqlite_store import SqliteStateStore, migrate_json_to_sqlite
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -42,10 +43,23 @@ def make_limits() -> Limits:
     return DEFAULT_LIMITS
 
 
-def load_or_init(store: CheckpointStore, seed: int) -> CognitiveState:
+def open_store(state_dir: Path) -> SqliteStateStore:
+    sql = SqliteStateStore(state_dir)
+    if sql.exists():
+        return sql
+    json_store = CheckpointStore(state_dir)
+    if json_store.exists():
+        sql.close()
+        migrate_json_to_sqlite(state_dir)
+        return SqliteStateStore(state_dir)
+    return sql
+
+
+def load_or_init(state_dir: Path, seed: int) -> tuple[SqliteStateStore, CognitiveState]:
+    store = open_store(state_dir)
     if store.exists():
-        return store.load()
-    return CognitiveState(seed=seed)
+        return store, store.load()
+    return store, CognitiveState(seed=seed)
 
 
 def print_status(state: CognitiveState) -> None:
@@ -126,12 +140,7 @@ def render_events(
         if "META" in kinds:
             _print_meta(events, tick)
         if "RETIRE" in kinds:
-            for ev in events:
-                if ev.kind == "RETIRE":
-                    print(
-                        f"[tick {_fmt_tick(tick)}] RETIRE {ev.payload['id']} "
-                        f"dl {ev.payload['old_dl']}->{ev.payload['new_dl']}"
-                    )
+            _print_retire(events, tick)
         if verbose or early:
             print(f"[tick {_fmt_tick(tick)}]")
             print(f"generator={display.get('generator')}")
@@ -214,6 +223,28 @@ def _print_meta(events: list[StepEvent], tick: int) -> None:
         print()
 
 
+def _print_retire(events: list[StepEvent], tick: int) -> None:
+    for ev in events:
+        if ev.kind != "RETIRE":
+            continue
+        p = ev.payload
+        ident = p.get("id", "?")
+        if "old_dl" in p and "new_dl" in p:
+            print(f"[tick {_fmt_tick(tick)}] RETIRE {ident} dl {p['old_dl']}->{p['new_dl']}")
+            continue
+        reason = p.get("reason", "retired")
+        extras: list[str] = [reason]
+        if "future_dl_gain" in p:
+            extras.append(f"gain={p['future_dl_gain']}")
+        if "contexts" in p:
+            extras.append(f"contexts={p['contexts']}")
+        if "tau" in p:
+            extras.append(f"tau={p['tau']}")
+        if "min_contexts" in p:
+            extras.append(f"min_contexts={p['min_contexts']}")
+        print(f"[tick {_fmt_tick(tick)}] RETIRE {ident} {' '.join(extras)}")
+
+
 def persist_events(log: EventLog, events: list[StepEvent], tick: int) -> None:
     for ev in events:
         log.append(ev.kind, tick, **ev.payload)
@@ -234,9 +265,8 @@ def run_session(
     state_dir.mkdir(parents=True, exist_ok=True)
 
     limits = make_limits()
-    store = CheckpointStore(state_dir)
+    store, state = load_or_init(state_dir, seed)
     log = EventLog(state_dir / "events.jsonl")
-    state = load_or_init(store, seed)
     state.search.enumerator.max_size = limits.max_generated_size
     if mode:
         state.search.mode = mode
@@ -257,6 +287,7 @@ def run_session(
                 break
             result = cognitive_step(state, limits)
             persist_events(log, result.events, state.tick)
+            store.persist_step(state, limits)
             if report:
                 render_events(result.events, result.display, verbose, state)
                 sys.stdout.flush()
@@ -265,10 +296,6 @@ def run_session(
                 if report:
                     print(f"[tick {_fmt_tick(state.tick)}] both generators exhausted — stopping")
                 break
-            if state.tick % limits.checkpoint_every == 0:
-                store.save(state, limits)
-                if report and verbose:
-                    print(f"[tick {_fmt_tick(state.tick)}] CHECKPOINT")
             if state.tick % 500 == 0 and report:
                 payload = library_status_payload(state)
                 print()
@@ -284,7 +311,9 @@ def run_session(
     finally:
         store.save(state, limits)
         log.append("CHECKPOINT", state.tick, version=state.version, archive=len(state.archive))
+        log.flush()
         log.close()
+        store.close()
         if report:
             print()
             print_status(state)
@@ -309,11 +338,20 @@ def main(argv: list[str] | None = None) -> int:
         print(format_report(report))
         return 0
     if args.status:
-        store = CheckpointStore(state_dir)
-        if not store.exists():
-            print("no checkpoint found")
-            return 1
-        print_status(store.load())
+        try:
+            store = open_store(state_dir)
+        except Exception:
+            store = None
+        if store is None or not store.exists():
+            json_store = CheckpointStore(state_dir)
+            if not json_store.exists():
+                print("no checkpoint found")
+                return 1
+            print_status(json_store.load())
+            return 0
+        loaded = store.load()
+        store.close()
+        print_status(loaded)
         return 0
     run_session(
         state_dir=state_dir,

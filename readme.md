@@ -81,7 +81,7 @@ python -m unittest discover -s tests -v
 ├── main.py
 ├── core/           # kernel: terms, reducer, enumerator, quotation, limits
 ├── cognition/      # library, behavior, G1, predictor, evolution, ablation
-├── storage/        # JSONL events, atomic JSON checkpoints
+├── storage/        # SQLite interned-term store + JSONL audit log
 ├── tests/
 ├── state/          # runtime (created on first run)
 └── docs/foundation-spec.md

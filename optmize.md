@@ -1,443 +1,379 @@
-what about utilizing multicore usage? i see only 8% of cpu is used also what about gpu can we utilize it too?
+should we improve state data? now it is in json that is costy
 
-Yes — the 8% CPU usage is very likely because the live cognition loop is essentially single-core Python. If your machine has ~12 logical CPUs, one saturated logical core is roughly 1/12≈8.3%, which matches what you're seeing.
+Yes. I would change the state storage now. JSON was a good v0 choice because it is transparent and easy to debug, but the workload has outgrown it.
 
-So there is definitely room to use more CPU. GPU is a different story: for the current representation, it would probably make it slower rather than faster.
+The current design rewrites the complete checkpoint and the complete archive with json.dumps(..., indent=2) whenever it saves. Your committed state is already about 6.44 MB for archive.json, plus ~272 KB checkpoint and ~457 KB events. As the run grows, the problem is not just disk size; it is repeated serialization, parsing, allocation, and rewriting of data that barely changed.
 
-Multicore: yes, but only in the right places
+I recommend SQLite, not another snapshot format
 
-The main loop is fundamentally sequential:
+I would use:
 
-S
-t
-	​
-
-→candidate
-t
-	​
-
-→behavior
-t
-	​
-
-→L
-t+1
-	​
-
-,P
-t+1
-	​
-
-→S
-t+1
+SQLite + WAL + normalized/interned terms
 	​
 
 
-Tick t+1 depends on what happened at tick t. We therefore can't just distribute arbitrary ticks across 12 cores without changing the experiment.
+rather than replacing JSON with MessagePack/Pickle alone.
 
-The predictor is also explicitly prequential:
+MessagePack/CBOR would make snapshots smaller and faster, but we'd still have:
 
-predict→execute→learn
+every checkpoint→serialize entire state→rewrite entire file.
 
-for each probe.
+SQLite lets us write only what changed.
 
-Parallelizing those updates naively would change the predictor's learning order and therefore potentially change future state.
+For this project it is a particularly good fit because we have:
 
-But there are several excellent parallel targets.
+one authoritative writer;
+append-heavy archive/behavior data;
+lots of deduplication by hash;
+structured queries for experiments;
+need for crash consistency;
+no external database server;
+Python ships with sqlite3.
+The biggest storage improvement: intern the term trees
 
-Best target #1: exact macro proposal scoring
+Right now the same SK structures are serialized repeatedly as nested JSON:
 
-Every proposal cycle currently chooses up to:
+{
+  "f": {
+    "n": "K",
+    "t": "atom"
+  },
+  "a": {
+    ...
+  },
+  "t": "ap"
+}
 
-max_proposals_per_tick = 4
+But the whole experiment is about repeated symbolic structure.
 
-and evaluates each candidate independently against the same current library/archive:
+Instead store each unique structural term once:
 
-for cand in ranked[:max_proposals]:
-    gain = exact_gain(cand.term, library, archive_terms, old_dl)
+terms
+-------------------------------------------------
+id   kind    left_id   right_id   name   hash
+1    ATOM      -          -        S     ...
+2    ATOM      -          -        K     ...
+3    APPLY     1          2        -     ...
+4    APPLY     3          1        -     ...
 
-These four computations are independent.
+Then:
 
-So instead of:
+K
 
-core 1: proposal A
-        proposal B
-        proposal C
-        proposal D
+might be node 2, and:
 
-we can do:
+S K
 
-core 1: proposal A
-core 2: proposal B
-core 3: proposal C
-core 4: proposal D
+might simply be node 3.
 
-then sort the results exactly as before.
+A behavior becomes something like:
 
-That is probably the best multicore opportunity inside the live run.
+behaviors
+----------------------------------------------------------------
+tick   program_id   applied_id   outcome_id   steps   class
+1060      18372        19201        1442        1     copy_arg_0
 
-Potential speedup on proposal ticks could approach ~3–4× for the exact-scoring part.
+rather than embedding three complete ASTs.
 
-Best target #2: ablation arms
+That gives us a hash-consed DAG:
 
-This is even cleaner.
+identical subtree⇒same node ID.
 
-Your ablation now runs independent arms:
+This should save much more space than merely compressing JSON because your corpus deliberately contains enormous structural reuse.
 
-G0
-G1(real)
-G1(random)
-G1(shuffled)
-G1(empty)
+It also gives performance benefits:
 
-Those are independent after the frozen state is constructed.
+term_size[id]
+term_depth[id]
+hash[id]
 
-Today they're effectively:
+can be stored once instead of recursively recomputed.
 
-run G0
-then G1 real
-then G1 random
-then G1 shuffled
-then G1 empty
+Suggested database layout
 
-They could instead run simultaneously:
+I would use roughly:
 
-CPU 1 → G0
-CPU 2 → G1(real)
-CPU 3 → G1(random)
-CPU 4 → G1(shuffled)
-CPU 5 → G1(empty)
+state.sqlite
+│
+├── meta
+│     schema_version
+│     tick
+│     cognitive_version
+│     seed
+│     source_commit
+│
+├── terms
+│     id
+│     kind
+│     name
+│     func_id
+│     arg_id
+│     body_id
+│     hash
+│     size
+│     depth
+│
+├── archive
+│     term_id
+│     result_id
+│     status
+│     steps
+│     first_tick
+│     frequency
+│     generator
+│
+├── behaviors
+│     id
+│     tick
+│     program_id
+│     applied_id
+│     outcome_id
+│     context_id
+│     status
+│     steps
+│     behavior_class
+│     generator
+│
+├── abstractions
+│     id
+│     definition_id
+│     discovery_tick
+│     dl_gain
+│     natural_reuse
+│     heldout_reuse
+│     g1_reuse
+│     active
+│     behavior_class
+│
+├── abstraction_parents
+│
+├── predictor_counts
+│
+├── search_state
+│
+├── stats
+│
+└── events
 
-That's almost ideal multiprocessing.
+Since probe contexts are fixed, we don't even need to serialize:
 
-If each arm costs roughly the same, wall-clock ablation time could approach:
+()
+(S)
+(K)
+(S,K)
+(K,S)
+(S,K,S)
 
-5
-1
+repeatedly. Give them IDs 0..5.
+
+Use one transaction per cognitive tick
+
+This is the part I particularly like.
+
+Currently you can get the situation we just saw:
+
+checkpoint: tick 1050
+events:     tick 1079
+
+because those files are persisted independently.
+
+SQLite lets one tick be atomic:
+
+BEGIN;
+
+
+-- insert new terms
+-- insert archive entry
+-- insert behaviors
+-- update predictor counts
+-- update macro/reuse state
+-- update search cursor
+-- update tick
+-- append events
+
+
+COMMIT;
+
+Either the entire cognitive tick exists on disk or none of it does.
+
+So after a crash:
+
+database state corresponds to one exact tick
 	​
 
 
-of the current time on a sufficiently capable machine.
+No more checkpoint/archive/event skew.
 
-This would not change the scientific result at all, because the arms are intentionally isolated.
+Use WAL mode:
 
-I would absolutely implement this.
+PRAGMA journal_mode=WAL;
 
-Best target #3: corpus operations
+and probably:
 
-Several operations are maps over independent terms:
+PRAGMA synchronous=NORMAL;
 
-T
-i
+for good performance. If maximum crash durability matters more than throughput, use FULL.
+
+We can probably eliminate traditional checkpoints
+
+Once mutable state is written transactionally, you don't really need:
+
+rewrite checkpoint.json every 50 ticks
+rewrite archive.json every 50 ticks
+
+anymore.
+
+The database is the live checkpoint.
+
+For experimental provenance, periodically create an immutable snapshot:
+
+snapshots/
+    tick-0500.sqlite.zst
+    tick-1000.sqlite.zst
+    tick-1500.sqlite.zst
+
+or use SQLite's online backup API.
+
+I'd also keep a tiny human-readable:
+
+{
+  "tick": 1500,
+  "schema": 3,
+  "source_commit": "...",
+  "database_sha256": "..."
+}
+
+as state/manifest.json.
+
+That gives us human-readable provenance without keeping the entire cognitive state in human-readable JSON.
+
+What about events.jsonl?
+
+I don't mind JSONL nearly as much.
+
+It is:
+
+append-only;
+useful for debugging;
+useful for grep;
+relatively small;
+not rewritten in full.
+
+So two reasonable designs are:
+
+state.sqlite     authoritative state/archive
+events.jsonl     human-readable audit trail
+manifest.json    snapshot metadata
+
+or put events into SQLite too.
+
+I slightly prefer keeping JSONL as a secondary audit log, but buffer it and flush once per tick rather than once per event. Currently every event calls .flush().
+
+The database is authoritative; JSONL is diagnostic.
+
+Git is the one complication
+
+SQLite is binary.
+
+If you commit a changing .sqlite file repeatedly, Git diffs are not useful and repository history can grow substantially.
+
+So I would not commit the live DB every few minutes.
+
+Instead:
+
+state/
+    manifest.json
+    snapshots/
+        baseline-t1050.sqlite.zst
+        baseline-t1500.sqlite.zst
+        baseline-t2000.sqlite.zst
+        baseline-t3238.sqlite.zst
+
+and make explicit experimental snapshot commits:
+
+experiment: snapshot G0 baseline at tick 1500
+
+That is much cleaner than constantly committing the live state.
+
+If you specifically want every live-state update in Git, JSON is ironically friendlier to Git's delta compression than an opaque database. But I don't think Git should serve as the database journal.
+
+Expected benefits
+
+I wouldn't promise an exact ratio before benchmarking, but structurally I'd expect:
+
+Storage: potentially several-fold smaller because terms/subterms are interned rather than repeatedly serialized.
+
+Checkpoint cost: instead of
+
+O(entire state)
+
+every 50 ticks, ordinary persistence becomes approximately
+
+O(new data this tick).
+
+Startup: no parsing a multi-megabyte nested JSON document into thousands of Python dictionaries before reconstructing objects.
+
+Queries: questions such as
+
+Which abstractions had natural reuse > 0 after 500 ticks?
+
+or
+
+Plot predictor accuracy by 100-tick window
+
+become direct SQL queries instead of loading the entire archive.
+
+Future multicore work: worker processes can remain read-only while the main process is the single DB writer.
+
+Migration should not change the current experiment
+
+This is critical.
+
+I would create a storage interface:
+
+class StateStore:
+    def load(self) -> CognitiveState: ...
+    def persist_step(...): ...
+    def snapshot(...): ...
+
+and have:
+
+JsonStateStore    # legacy/reference
+SqliteStateStore  # new implementation
+
+Then migrate the existing JSON checkpoint into SQLite and test:
+
+load
+JSON
 	​
 
-→compress(T
-i
+(S)=load
+SQLite
 	​
 
-,L)
+(migrate(S)).
 
-and
+After that, run both implementations from the same checkpoint for, say, 200 ticks and require identical cognitive state.
 
-T
-i
-	​
+The storage change should produce:
 
-→subterms(compress(T
-i
-	​
-
-,L)).
-
-For example, compressed_subterm_stats() loops through the entire archive independently per term.
-
-Conceptually that can be divided:
-
-worker 1 → terms 0..499
-worker 2 → terms 500..999
-worker 3 → terms 1000..1499
-...
-
-Each worker returns local counts:
-
-C
-1
-	​
-
-,C
-2
-	​
-
-,…,C
-k
+same cognition, different persistence
 	​
 
 
-then the main process reduces them:
+not a new experiment.
 
-C=
-i
-∑
-	​
+Priority relative to the speed work
 
-C
-i
-	​
+I would actually combine them:
 
-.
+intern immutable terms;
+SQLite transactional state;
+incremental seen-set/hash/size caches;
+buffered event writes;
+compression caching;
+parallel proposal scoring.
 
-That's deterministic.
+Term interning is especially valuable because it improves both storage and CPU performance.
 
-However, there's a practical complication.
-
-Windows multiprocessing overhead
-
-You're running on Windows.
-
-Python multiprocessing there uses spawn, rather than cheap Unix fork.
-
-That means repeatedly shipping thousands of nested Python term objects and a 100-macro library to workers may cost enough that:
-
-parallel version
-
-becomes slower than:
-
-single-process version
-
-for small workloads.
-
-So I would benchmark this rather than assume more cores automatically win.
-
-Threads won't help much
-
-Using:
-
-ThreadPoolExecutor
-
-probably won't solve the 8% utilization.
-
-Most of this code is Python object manipulation:
-
-recursive tree traversal;
-dataclass construction;
-hashing;
-dictionary/set operations;
-Library.compress;
-SK reduction.
-
-Those run under Python's GIL.
-
-So multiple Python threads largely take turns executing Python bytecode on the same core.
-
-We need:
-
-ProcessPoolExecutor
-
-or native compiled code.
-
-There is a potentially better route than multiprocessing
-
-For the core symbolic operations, I suspect this could eventually outperform Python multiprocessing substantially:
-
-rewrite hot symbolic kernel in Rust/C++
-	​
-
-
-while keeping Python as orchestration.
-
-The current workload is dominated by operations like:
-
-term_size
-term_depth
-content_hash
-subterm traversal
-replace_subterm
-compression
-reduction
-
-Those are ideal for native compiled code.
-
-Imagine representing terms as interned DAG nodes:
-
-node_id 0 -> S
-node_id 1 -> K
-node_id 2 -> Apply(0, 1)
-node_id 3 -> Apply(2, 0)
-...
-
-Then instead of repeatedly manipulating nested Python objects:
-
-Apply(
-    Apply(Atom("S"), Atom("K")),
-    Atom("S"),
-)
-
-the kernel manipulates integer IDs:
-
-3
-
-with memoized metadata:
-
-hash[3]
-size[3]
-depth[3]
-children[3]
-
-That changes operations from repeated recursive Python traversals into fast array/hash-table accesses.
-
-It could plausibly give a much larger improvement than merely spreading existing Python code across cores.
-
-But that's a later optimization.
-
-What about GPU?
-
-For the current architecture: no, I would not use the GPU yet.
-
-GPUs excel at workloads like:
-
-C=A×B
-
-with millions of identical floating-point operations running simultaneously.
-
-Your workload looks more like:
-
-Is this node Apply?
-    yes → inspect child
-        is child Apply?
-            yes → inspect child
-                is head K?
-...
-
-It's:
-
-branch-heavy;
-recursive;
-irregular memory access;
-variable-length trees;
-small objects;
-dictionary/hash intensive;
-mostly integer/symbolic rather than floating point.
-
-This is almost the opposite of what CUDA GPUs like.
-
-A GPU would require:
-
-Python objects→GPU arrays→compute→CPU
-
-and the transfer/conversion overhead would likely dominate.
-
-For terms of size 11–13, the actual reductions are tiny. Sending one of those to a GPU would be like using a freight train to deliver an envelope.
-
-When GPU would make sense
-
-If we radically changed representation and evaluated huge batches simultaneously, then yes.
-
-Suppose later we have:
-
-10
-6
-
-candidate programs represented in flattened arrays:
-
-node_type[N]
-left[N]
-right[N]
-symbol[N]
-
-and want to evaluate thousands of programs against thousands of contexts concurrently.
-
-Then a GPU reducer could process:
-
-candidate batch×context batch
-
-in parallel.
-
-Likewise, if cognition eventually includes a neural component:
-
-P(outcome∣program,context)
-
-implemented using a transformer/GNN/neural program model, then the GPU becomes extremely valuable.
-
-But that's a future architecture, not an optimization of what you currently have.
-
-CPU utilization target
-
-We should not necessarily aim for:
-
-100% CPU all the time
-
-because much of the algorithm is serial.
-
-A more realistic optimized run might look like:
-
-ordinary tick:
-    1 core busy
-    others mostly idle
-
-
-proposal tick:
-    4–8 cores busy
-
-
-checkpoint:
-    CPU + disk
-
-
-ablation:
-    5+ cores busy continuously
-
-That's fine.
-
-Amdahl's law applies. If fraction p is parallelizable over N cores:
-
-S(N)=
-(1−p)+p/N
-1
-	​
-
-.
-
-If only 50% of execution can safely parallelize, even infinite cores cap us at:
-
-S
-max
-	​
-
-=2×.
-
-So the goal is not merely CPU utilization. It's wall-clock throughput without changing cognition.
-
-What I would implement
-
-I would build optimization in these stages:
-
-First optimize single-core hot paths: cached hashes/size/keys, incremental seen sets, compression memoization, affected-term DL updates.
-Parallelize the five ablation arms with processes. Very high confidence and almost zero methodological risk.
-Parallelize the top four exact_gain() proposal evaluations. Preserve deterministic ordering when results return.
-Benchmark parallel corpus compression/subterm counting. Keep it only if batches are large enough to overcome Windows process overhead.
-Later consider a native Rust symbolic kernel if we want 10×–100× scale.
-Leave GPU alone until we have either massive batch symbolic evaluation or a neural model.
-One extra idea
-
-Because the live G0 run is deterministic and candidate generation is known ahead of time, we could potentially speculatively precompute some expensive candidate properties on background CPU cores:
-
-main core:
-tick t cognition/state update
-
-
-workers:
-precompute structural metadata for future raw G0 terms
-
-For example:
-
-pretty_key
-content hash
-size
-depth
-bare SK reduction
-
-Some results could then be consumed later.
-
-But anything depending on the evolving library or predictor cannot safely be precomputed.
-
-So yes: we should absolutely exploit multicore CPU. The easiest near-term wins are parallel ablation and parallel macro scoring. I would not spend engineering effort on GPU acceleration yet; the current symbolic workload is fundamentally CPU/native-code shaped rather than GPU shaped.
+So yes: JSON has served its purpose. For the next engineering pass, I'd move the authoritative state to SQLite with interned term DAGs, retain a small JSON manifest and optionally JSONL audit log, and make Git contain deliberate compressed experimental snapshots rather than acting as the live state database.
