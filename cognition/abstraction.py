@@ -84,18 +84,26 @@ def propose(
     max_proposals: int,
     subterm_counts: dict[str, int] | None = None,
     subterm_terms: dict[str, Term] | None = None,
+    ineligible: set[str] | None = None,
 ) -> list[Proposal]:
-    """Rank frequent subterms by estimated DL gain; score the top few exactly."""
+    """Rank eligible subterms, then exactly score the top ``max_proposals``.
+
+    Ineligible hashes (already defined, rejected, or on probation) are
+    removed before the cutoff so a handful of dead candidates cannot
+    starve the rest of the ranking.
+    """
     if subterm_counts is None or subterm_terms is None:
         subterm_counts, subterm_terms = compressed_subterm_stats(archive_terms, library)
 
-    defined = {content_hash(a.definition) for a in library.items.values()}
+    blocked = {content_hash(a.definition) for a in library.items.values()}
+    if ineligible:
+        blocked |= ineligible
 
     ranked: list[Proposal] = []
     for h, count in subterm_counts.items():
         if count < MIN_OCCURRENCES:
             continue
-        if h in defined:
+        if h in blocked:
             continue
         term = subterm_terms.get(h)
         if term is None or not isinstance(term, Apply):

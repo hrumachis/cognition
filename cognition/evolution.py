@@ -192,17 +192,17 @@ def _consider_abstractions(
         return
     if limits.propose_every > 1 and state.tick % limits.propose_every != 0:
         return
+    ineligible = set(state.archive.rejected_hashes)
+    ineligible |= {content_hash(c.definition) for c in state.probation}
     proposals = propose(
         library=state.library,
         archive_terms=experience,
         max_proposals=limits.max_proposals_per_tick,
+        ineligible=ineligible,
     )
     state.stats.proposals_evaluated += len(proposals)
-    busy = {content_hash(c.definition) for c in state.probation}
     accepted = 0
     for prop in proposals:
-        if prop.term_hash in state.archive.rejected_hashes or prop.term_hash in busy:
-            continue
         gain = prop.exact_gain if prop.exact_gain is not None else 0.0
         if gain < MIN_DL_GAIN:
             state.archive.mark_rejected(prop.term_hash)
@@ -321,7 +321,7 @@ def _observe_and_review_probation(
 ) -> None:
     window = limits.probation_window
     tau = limits.probation_tau
-    min_ctx = limits.probation_min_contexts
+    min_programs = limits.probation_min_helpful_programs
     computed = [b for b in behaviors if b.computed and b.generator == "G0"]
     for beh in computed:
         for cand in list(state.probation):
@@ -337,12 +337,14 @@ def _observe_and_review_probation(
             still.append(cand)
             continue
         score = cand.score
-        contexts = len(cand.helpful_contexts)
-        if score > tau and contexts >= min_ctx:
+        programs = len(cand.helpful_programs)
+        if score > tau and programs >= min_programs:
+            state.probation_log.append(cand.to_trial("promote", state.tick))
             _promote_candidate(state, cand, events, display)
         else:
             state.stats.probations_failed += 1
             state.archive.mark_rejected(content_hash(cand.definition))
+            state.probation_log.append(cand.to_trial("reject", state.tick))
             events.append(
                 StepEvent(
                     "REJECT",
@@ -350,11 +352,12 @@ def _observe_and_review_probation(
                         "id": cand.id,
                         "reason": "failed_probation",
                         "future_dl_gain": score,
-                        "contexts": contexts,
+                        "contexts": len(cand.helpful_contexts),
+                        "helpful_programs": programs,
                         "helpful_uses": cand.helpful_uses,
                         "window": cand.behaviors_seen,
                         "tau": tau,
-                        "min_contexts": min_ctx,
+                        "min_helpful_programs": min_programs,
                     },
                 )
             )
@@ -391,6 +394,7 @@ def _promote_candidate(
                 "id": cand.id,
                 "future_dl_gain": cand.score,
                 "contexts": len(cand.helpful_contexts),
+                "helpful_programs": len(cand.helpful_programs),
                 "helpful_uses": cand.helpful_uses,
                 "window": cand.behaviors_seen,
             },
@@ -403,9 +407,10 @@ def _promote_candidate(
                 "id": cand.id,
                 "future_dl_gain": cand.score,
                 "contexts": len(cand.helpful_contexts),
+                "helpful_programs": len(cand.helpful_programs),
                 "natural_future_reuse": 0,
                 "heldout_reuse": 0,
-                "note": "shadow future test: G_A > τ with multi-context help",
+                "note": "shadow future test: G_A > τ with ≥2 helpful source programs",
             },
         )
     )
@@ -532,5 +537,7 @@ def count_proposals(state: CognitiveState, limits: Limits) -> int:
             library=state.library,
             archive_terms=experience,
             max_proposals=limits.max_proposals_per_tick,
+            ineligible=set(state.archive.rejected_hashes)
+            | {content_hash(c.definition) for c in state.probation},
         )
     )

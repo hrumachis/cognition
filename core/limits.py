@@ -23,6 +23,9 @@ class Limits:
     predictor_memory: int = 4096
     # Future-test window: unique later G0 computed behaviors, not ticks.
     probation_window: int = 20
+    # Gate: distinct future source programs with g_A(b) > 0. Probe
+    # argument tuples stay diagnostic only.
+    probation_min_helpful_programs: int = 2
     probation_min_contexts: int = 2
     probation_tau: int = 2
 

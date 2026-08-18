@@ -20,6 +20,27 @@ from cognition.behavior import classify_outcome, peel_spine
 from cognition.library import Library
 from core.term import Atom, Term
 
+# Predeclared class alphabet for the bounded SK probe experiment.
+# First observation pays -log2(1/|CODEBOOK|) bits, not zero.
+_COPY_ARGS = tuple(f"copy_arg_{i}" for i in range(16))
+_DIVERGED = (
+    "diverged:REDUCTION_LIMIT",
+    "diverged:SIZE_LIMIT",
+    "diverged:DEPTH_LIMIT",
+)
+CLASS_CODEBOOK: tuple[str, ...] = (
+    "identity",
+    "stuck",
+    "novel",
+    "existing primitive S",
+    "existing primitive K",
+    "constant",
+    "other",
+    *_COPY_ARGS,
+    *_DIVERGED,
+)
+_CODEBOOK_SET = frozenset(CLASS_CODEBOOK)
+
 
 class Predictor:
     def __init__(self) -> None:
@@ -69,16 +90,16 @@ class Predictor:
         predicted: Term | None = None,
         predicted_class: str | None = None,
     ) -> str:
-        actual_class = classify_outcome(applied, outcome, status, steps)
+        raw_class = classify_outcome(applied, outcome, status, steps)
+        actual_class = raw_class if raw_class in _CODEBOOK_SET else "other"
         compressed = library.compress(applied) if library is not None else applied
         head, args = peel_spine(compressed)
         key = f"{head}:{len(args)}"
         arity_key = str(len(args))
-        vocab = set(self.global_counts) | {actual_class}
-        p_spine = _smoothed_prob(self.table.get(key, Counter()), actual_class, vocab)
-        p_head = _smoothed_prob(self.head_table.get(head, Counter()), actual_class, vocab)
-        p_arity = _smoothed_prob(self.arity_table.get(arity_key, Counter()), actual_class, vocab)
-        p_maj = _smoothed_prob(self.global_counts, actual_class, vocab)
+        p_spine = _smoothed_prob(self.table.get(key, Counter()), actual_class)
+        p_head = _smoothed_prob(self.head_table.get(head, Counter()), actual_class)
+        p_arity = _smoothed_prob(self.arity_table.get(arity_key, Counter()), actual_class)
+        p_maj = _smoothed_prob(self.global_counts, actual_class)
         self.log_loss_bits += -math.log2(p_spine)
         self.head_log_loss_bits += -math.log2(p_head)
         self.arity_log_loss_bits += -math.log2(p_arity)
@@ -176,10 +197,9 @@ class Predictor:
         return pred
 
 
-def _smoothed_prob(counts: Counter[str], klass: str, vocab: set[str], alpha: float = 1.0) -> float:
-    labels = set(vocab) | set(counts) | {klass}
+def _smoothed_prob(counts: Counter[str], klass: str, alpha: float = 1.0) -> float:
     n = sum(counts.values())
-    k = max(len(labels), 1)
+    k = len(CLASS_CODEBOOK)
     return (counts.get(klass, 0) + alpha) / (n + alpha * k)
 
 

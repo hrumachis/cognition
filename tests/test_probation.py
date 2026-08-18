@@ -160,6 +160,53 @@ class TestShadowProbation(unittest.TestCase):
         self.assertIn("A0001", pretty(lib.compress(I_term())))
         self.assertEqual(lib.lookup("A0001"), app(S(), K()))
 
+    def test_two_probes_of_one_program_count_as_one_source(self) -> None:
+        from cognition.behavior import Behavior
+
+        cand = self._cand(I_term(), tick=0)
+        lib = Library()
+        prog = S()
+        for args in ((S(),), (K(),)):
+            cand.observe(
+                Behavior(
+                    program=prog,
+                    args=args,
+                    applied=app(prog, *args),
+                    outcome=I_term(),
+                    status="NORMAL",
+                    steps=1,
+                    tick=2,
+                    behavior_class="novel",
+                    generator="G0",
+                ),
+                lib,
+            )
+        self.assertEqual(len(cand.helpful_programs), 1)
+        self.assertEqual(cand.helpful_uses, 2)
+
+    def test_two_programs_same_context_count_as_two_sources(self) -> None:
+        from cognition.behavior import Behavior
+
+        cand = self._cand(I_term(), tick=0)
+        lib = Library()
+        for prog in (S(), K()):
+            cand.observe(
+                Behavior(
+                    program=prog,
+                    args=(),
+                    applied=prog,
+                    outcome=I_term(),
+                    status="NORMAL",
+                    steps=1,
+                    tick=2,
+                    behavior_class="novel",
+                    generator="G0",
+                ),
+                lib,
+            )
+        self.assertEqual(len(cand.helpful_programs), 2)
+        self.assertEqual(cand.helpful_contexts, ("(bare)",))
+
     def test_unique_behavior_window(self) -> None:
         from cognition.behavior import Behavior
 

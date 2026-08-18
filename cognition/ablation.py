@@ -28,6 +28,7 @@ from cognition.abstraction import archive_dl
 from cognition.evolution import cognitive_step
 from cognition.g1 import available_count
 from cognition.library import Library
+from cognition.protocol import PROTOCOL_VERSION, source_commit
 from cognition.state import CognitiveState
 from core.limits import Limits
 from core.term import Apply, Atom, Term, expand_references, term_size
@@ -69,13 +70,26 @@ class ArmResult:
 
 
 @dataclass
+class ControlSummary:
+    n: int
+    dl_mean: float
+    dl_std: float
+    nontrivial_mean: float
+    nontrivial_std: float
+
+
+@dataclass
 class AblationReport:
     freeze_tick: int
     budget: int
     matched_budget: int
     macros_at_freeze: int
+    protocol: str = PROTOCOL_VERSION
+    source_commit: str = ""
     arms: dict[str, ArmResult] = field(default_factory=dict)
     sanity: dict[str, ArmResult] = field(default_factory=dict)
+    random_controls: ControlSummary | None = None
+    shuffled_controls: ControlSummary | None = None
 
 
 def run_warmup(ticks: int, limits: Limits, seed: int = 0) -> CognitiveState:
@@ -253,6 +267,7 @@ def run_ablation(
     seed: int = 0,
     frozen: CognitiveState | None = None,
     parallel: bool | None = None,
+    n_controls: int = 1,
 ) -> AblationReport:
     limits = limits or Limits()
     if frozen is None:
@@ -320,14 +335,80 @@ def run_ablation(
         sanity_scored = [_arm_job(job) for job in sanity_jobs]
 
     arms = {key: result for key, result in scored}
+    random_summary = shuffled_summary = None
+    if n_controls > 1 and matched > 0:
+        random_summary, shuffled_summary = _control_replicates(
+            frozen, matched, limits, seed, n_controls
+        )
+
     return AblationReport(
         freeze_tick=frozen.tick,
         budget=budget,
         matched_budget=matched,
         macros_at_freeze=len(frozen.library.promoted_items()),
+        protocol=PROTOCOL_VERSION,
+        source_commit=source_commit(),
         arms=arms,
         sanity={key: result for key, result in sanity_scored},
+        random_controls=random_summary,
+        shuffled_controls=shuffled_summary,
     )
+
+
+def _control_replicates(
+    frozen: CognitiveState,
+    matched: int,
+    limits: Limits,
+    seed: int,
+    n: int,
+) -> tuple[ControlSummary, ControlSummary]:
+    random_arms: list[ArmResult] = []
+    shuffled_arms: list[ArmResult] = []
+    for i in range(n):
+        random_arms.append(
+            run_arm(
+                frozen,
+                "g1",
+                matched,
+                limits,
+                library_override=library_random_matched(frozen.library, seed + 100 + i),
+                label=f"G1(random:{i})",
+            )
+        )
+        shuffled_arms.append(
+            run_arm(
+                frozen,
+                "g1",
+                matched,
+                limits,
+                library_override=library_shuffled(frozen.library, seed + 200 + i),
+                label=f"G1(shuffled:{i})",
+            )
+        )
+    return _summarize_controls(random_arms), _summarize_controls(shuffled_arms)
+
+
+def _summarize_controls(arms: list[ArmResult]) -> ControlSummary:
+    dls = [a.dl_y_given_l_real for a in arms]
+    nts = [a.novel_nontrivial for a in arms]
+    return ControlSummary(
+        n=len(arms),
+        dl_mean=_mean(dls),
+        dl_std=_std(dls),
+        nontrivial_mean=_mean(nts),
+        nontrivial_std=_std(nts),
+    )
+
+
+def _mean(xs: list[float]) -> float:
+    return sum(xs) / len(xs) if xs else 0.0
+
+
+def _std(xs: list[float]) -> float:
+    if len(xs) < 2:
+        return 0.0
+    m = _mean(xs)
+    return (sum((x - m) ** 2 for x in xs) / len(xs)) ** 0.5
 
 
 def format_report(report: AblationReport) -> str:
@@ -336,7 +417,8 @@ def format_report(report: AblationReport) -> str:
     headers = [a.name for a in arms]
     width = 14
     lines = [
-        f"ablation freeze_tick={report.freeze_tick} asked={report.budget} "
+        f"ablation protocol={report.protocol} commit={report.source_commit} "
+        f"freeze_tick={report.freeze_tick} asked={report.budget} "
         f"matched={report.matched_budget} macros={report.macros_at_freeze}  "
         f"(training=G0 only, learning frozen, equal candidate budget)",
         "",
@@ -383,4 +465,16 @@ def format_report(report: AblationReport) -> str:
             f"sanity G1(empty): candidates={empty.candidates} exhausted={empty.exhausted} "
             "(not in the equal-budget table)"
         )
+    if report.random_controls is not None:
+        rc, sc = report.random_controls, report.shuffled_controls
+        lines.append("")
+        lines.append(
+            f"controls random n={rc.n}: DL(Y|L_real) {rc.dl_mean:.2f}±{rc.dl_std:.2f}  "
+            f"nontriv {rc.nontrivial_mean:.2f}±{rc.nontrivial_std:.2f}"
+        )
+        if sc is not None:
+            lines.append(
+                f"controls shuffled n={sc.n}: DL(Y|L_real) {sc.dl_mean:.2f}±{sc.dl_std:.2f}  "
+                f"nontriv {sc.nontrivial_mean:.2f}±{sc.nontrivial_std:.2f}"
+            )
     return "\n".join(lines)

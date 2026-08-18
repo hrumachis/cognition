@@ -6,6 +6,7 @@
     python main.py --status
     python main.py --ticks 1000
     python main.py --ablate --freeze-tick 150 --budget 80
+    python main.py --eval --eval-budget 80
 """
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ import sys
 from pathlib import Path
 
 from cognition.ablation import format_report, run_ablation
+from cognition.evaluate import evaluate_future, format_eval
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
+from cognition.protocol import PROTOCOL_VERSION, source_commit
 from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, Limits
 from storage.checkpoint import CheckpointStore
@@ -33,8 +36,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--state-dir", type=Path, default=Path("state"), help="checkpoint directory")
     p.add_argument("--seed", type=int, default=0, help="deterministic seed (reserved)")
     p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
+    p.add_argument("--eval", action="store_true", help="held-out G0 eval of a checkpoint; does not write it")
+    p.add_argument("--eval-budget", type=int, default=80, help="held-out G0 candidates for --eval")
     p.add_argument("--freeze-tick", type=int, default=150, help="ablation freeze tick")
-    p.add_argument("--budget", type=int, default=80, help="ablation ticks per arm")
+    p.add_argument("--budget", type=int, default=80, help="ablation candidate budget per arm")
+    p.add_argument("--controls", type=int, default=1, help="random/shuffled ablation replicates")
     p.add_argument("--mode", choices=("g0", "g1", "compete"), default="g0", help="live generator mode")
     return p.parse_args(argv)
 
@@ -70,6 +76,7 @@ def print_status(state: CognitiveState) -> None:
     )
     print(f"tick: {state.tick}")
     print(f"cognitive version: {state.version}")
+    print(f"protocol: {PROTOCOL_VERSION}  commit={source_commit()}")
     print(
         f"generator: mode={state.search.mode} active={state.search.active} "
         f"G0 size={state.search.g0.size} idx={state.search.g0.index} "
@@ -126,6 +133,7 @@ def print_status(state: CognitiveState) -> None:
             f"  {cand.id} [shadow] := {cand.definition_size} nodes "
             f"hist={cand.historical_occurrences} seen={cand.behaviors_seen} "
             f"G={cand.score:.1f} uses={cand.helpful_uses} "
+            f"programs={len(cand.helpful_programs)} "
             f"ctx={len(cand.helpful_contexts)} class={cand.behavior_class}"
         )
 
@@ -226,7 +234,8 @@ def _print_reject(events: list[StepEvent], tick: int) -> None:
             continue
         print(
             f"[tick {_fmt_tick(tick)}] REJECT {p.get('id', '?')} failed_probation "
-            f"G={p.get('future_dl_gain')} ctx={p.get('contexts')} uses={p.get('helpful_uses')}"
+            f"G={p.get('future_dl_gain')} programs={p.get('helpful_programs')} "
+            f"ctx={p.get('contexts')} uses={p.get('helpful_uses')}"
         )
 
 
@@ -379,8 +388,17 @@ def main(argv: list[str] | None = None) -> int:
             budget=args.budget,
             limits=limits,
             seed=args.seed,
+            n_controls=args.controls,
         )
         print(format_report(report))
+        return 0
+    if args.eval:
+        store, state = load_or_init(state_dir, args.seed)
+        try:
+            ev = evaluate_future(state, args.eval_budget, limits=make_limits(), seed=args.seed)
+        finally:
+            store.close()
+        print(format_eval(ev))
         return 0
     if args.status:
         try:

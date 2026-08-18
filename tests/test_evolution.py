@@ -127,7 +127,7 @@ class TestEvolution(unittest.TestCase):
             retire_every=10_000,
             propose_every=5,
             probation_window=3,
-            probation_min_contexts=9,
+            probation_min_helpful_programs=9,
             probation_tau=1000,
         )
         state = CognitiveState()

@@ -54,7 +54,11 @@ class TestStructuralPredictor(unittest.TestCase):
         pred = Predictor()
         pred.observe(app(K(), S(), K()), S(), "NORMAL", 1, Library())
         self.assertEqual(pred.nll_count, 1)
-        self.assertGreaterEqual(pred.log_loss_bits, 0.0)
+        self.assertGreater(
+            pred.log_loss_bits,
+            0.0,
+            msg="fixed codebook must charge a prior cost on the first observation",
+        )
 
     def test_coverage_and_layered_baselines(self) -> None:
         pred = Predictor()

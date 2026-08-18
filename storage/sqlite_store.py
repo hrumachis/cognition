@@ -16,7 +16,8 @@ from pathlib import Path
 from cognition.behavior import Behavior
 from cognition.library import Abstraction, Library
 from cognition.predictor import Predictor
-from cognition.probation import ProbationCandidate, extract_legacy_probation
+from cognition.probation import ProbationCandidate, ProbationTrial, extract_legacy_probation
+from cognition.protocol import PROTOCOL_VERSION, source_commit
 from cognition.search import Search
 from cognition.state import Archive, ArchiveEntry, CognitiveState, Stats, VersionRecord
 from core.limits import Limits
@@ -25,7 +26,7 @@ from storage.checkpoint import CheckpointStore
 from storage.objects import content_hash
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -139,6 +140,10 @@ CREATE TABLE IF NOT EXISTS probation (
     name TEXT PRIMARY KEY,
     blob TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS probation_log (
+    seq INTEGER PRIMARY KEY,
+    blob TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS predictor_blob (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     blob TEXT NOT NULL
@@ -209,6 +214,7 @@ class SqliteStateStore:
         state.probation = self._load_probation()
         if not state.probation:
             state.probation = extract_legacy_probation(state.library)
+        state.probation_log = self._load_probation_log()
         if not state.history:
             state.__post_init__()
         self._written_behaviors = len(state.archive.behaviors)
@@ -251,6 +257,7 @@ class SqliteStateStore:
                 [(h,) for h in sorted(state.archive.rejected_hashes)],
             )
             self._write_probation(state.probation)
+            self._write_probation_log(state.probation_log)
 
     def intern(self, term: Term | None) -> int | None:
         if term is None:
@@ -442,7 +449,8 @@ class SqliteStateStore:
             "cognitive_version": str(state.version),
             "seed": str(state.seed),
             "heldout": "1" if state.heldout else "0",
-            "source_commit": _git_commit(),
+            "source_commit": source_commit(),
+            "protocol": PROTOCOL_VERSION,
         }
         if limits is not None:
             pairs["limits"] = json.dumps(
@@ -465,7 +473,8 @@ class SqliteStateStore:
             "schema": SCHEMA_VERSION,
             "backend": "sqlite",
             "database": "state.sqlite",
-            "source_commit": _git_commit(),
+            "source_commit": source_commit(),
+            "protocol": PROTOCOL_VERSION,
         }
         text = json.dumps(payload, indent=2, sort_keys=True)
         try:
@@ -664,6 +673,21 @@ class SqliteStateStore:
     def _load_probation(self) -> list:
         rows = list(self._conn.execute("SELECT blob FROM probation ORDER BY name"))
         return [ProbationCandidate.from_obj(json.loads(blob)) for (blob,) in rows]
+
+    def _write_probation_log(self, items: list) -> None:
+        self._conn.execute("DELETE FROM probation_log")
+        for i, trial in enumerate(items):
+            self._conn.execute(
+                "INSERT INTO probation_log(seq, blob) VALUES (?, ?)",
+                (i, json.dumps(trial.to_obj(), sort_keys=True)),
+            )
+
+    def _load_probation_log(self) -> list:
+        try:
+            rows = list(self._conn.execute("SELECT blob FROM probation_log ORDER BY seq"))
+        except Exception:
+            return []
+        return [ProbationTrial.from_obj(json.loads(blob)) for (blob,) in rows]
 
     def _ensure_columns(self) -> None:
         self._add_column("abstractions", "probation_baseline", "TEXT NOT NULL DEFAULT '[]'")

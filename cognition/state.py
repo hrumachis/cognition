@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from cognition.behavior import Behavior
 from cognition.library import Library
 from cognition.predictor import Predictor
-from cognition.probation import ProbationCandidate
+from cognition.probation import ProbationCandidate, ProbationTrial
 from cognition.search import Search
 from core.term import Term, subterms, term_size
 from storage.objects import content_hash
@@ -353,6 +353,7 @@ class CognitiveState:
     schema_version: int = 2
     library: Library = field(default_factory=Library)
     probation: list[ProbationCandidate] = field(default_factory=list)
+    probation_log: list[ProbationTrial] = field(default_factory=list)
     predictor: Predictor = field(default_factory=Predictor)
     search: Search = field(default_factory=Search)
     archive: Archive = field(default_factory=Archive)

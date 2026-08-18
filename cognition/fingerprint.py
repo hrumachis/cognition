@@ -66,6 +66,7 @@ def fingerprint(state: CognitiveState) -> dict:
                 "behaviors_seen": cand.behaviors_seen,
                 "future_dl_saving": cand.future_dl_saving,
                 "helpful_uses": cand.helpful_uses,
+                "helpful_programs": list(cand.helpful_programs),
                 "contexts": list(cand.helpful_contexts),
             }
         )

@@ -35,9 +35,9 @@ Does cumulative abstraction improve future discovery efficiency?
 
 Event hierarchy:
 
-- **MACRO ACCEPTED** — historical MDL benefit; the name enters *probation*
-- **TRANSFER** — naturally reused on later untouched G0 (or held-out) data
-- **DISCOVERY** — survives a future G0 window with ΔDL_future − cost > τ and reuse in ≥ 2 contexts, then is promoted
+- **PROBATION STARTED** — historical MDL benefit; the name enters a *shadow* future test (not the live library, no version bump)
+- **TRANSFER** — a promoted name is naturally reused on later untouched G0 (or held-out) data
+- **DISCOVERY** — the shadow test succeeds (`G_A > τ` and help on ≥ 2 distinct future programs) and the name is promoted
 
 | Outcome | What it looks like |
 |---|---|
@@ -51,7 +51,13 @@ The first controlled test of that question is:
 python main.py --ablate --freeze-tick 150 --budget 80
 ```
 
-Training is **G0 only**. Then L_T is frozen and five arms explore the same future budget with no further learning: G0, G1(real macros), G1(random same-size chunks), G1(shuffled definitions), G1(empty).
+Training is **G0 only**. Then L_T is frozen and four arms explore a **matched candidate budget** with no further learning: G0, G1(real macros), G1(random same-size chunks), G1(shuffled definitions). G1(empty) is a sanity check only, not in the equal-budget table. If there are no promoted macros, matched budget is 0 and the search comparison is not evaluable.
+
+Held-out evaluation of an existing checkpoint (does not write it):
+
+```bash
+python main.py --eval --eval-budget 80
+```
 
 DISCOVERY is only natural or held-out G0 reuse — never G1 instantiating the name it just learned. The primary transfer number is **DL(Y_future | L_T)**, not two-part DL including the library.
 
@@ -64,8 +70,10 @@ python main.py
 python main.py --verbose
 python main.py --reset
 python main.py --status
-python main.py --ticks 2000
+python main.py --ticks 3238
+python main.py --eval --eval-budget 80
 python main.py --ablate --freeze-tick 150 --budget 80
+python main.py --ablate --freeze-tick 150 --budget 80 --controls 20
 ```
 
 Tests:
@@ -84,7 +92,7 @@ python -m unittest discover -s tests -v
 ├── storage/        # SQLite interned-term store + JSONL audit log
 ├── tests/
 ├── state/          # runtime (created on first run)
-└── docs/foundation-spec.md
+└── docs/                  # foundation-spec.md, experiment-v1.md
 ```
 
 ## Version 0 scope
