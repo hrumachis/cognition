@@ -12,7 +12,7 @@ Stop with Ctrl+C; it checkpoints. Run the same command again to resume.
 
 ## What this is
 
-A minimal experimental system that starts with almost no conceptual knowledge and tries to construct its own internal computational language by generating terms, reducing them, measuring structure, and keeping chunks that compress experience.
+A minimal experimental system that starts with almost no conceptual knowledge and tries to construct its own internal computational language by generating terms, reducing them in **behavioral contexts**, measuring structure, and keeping chunks that compress *computational experience*.
 
 ## What this is not
 
@@ -33,13 +33,21 @@ A minimal universal system may bootstrap increasingly useful internal abstractio
 
 Does cumulative abstraction improve future discovery efficiency?
 
-Track **useful discoveries per unit compute** over time, and **reuse depth** of the abstraction genealogy. Novelty alone is not counted as success.
+A **MACRO ACCEPTED** event is only a compression name. **DISCOVERY** is reserved for subsequent utility: the first time that name is reused on a later tick, in a behavioral context.
 
 | Outcome | What it looks like |
 |---|---|
 | Failure | Discovery efficiency falls as easy structure is exhausted |
 | Weak success | Discovery efficiency stays roughly constant |
 | Strong result | Earlier abstractions make later ones cheaper to find |
+
+The first controlled test of that question is:
+
+```bash
+python main.py --ablate --freeze-tick 150 --budget 80
+```
+
+That freezes the library at tick T and compares **G0** vs **G1(L_T)** on the same future budget.
 
 ## Run
 
@@ -51,6 +59,7 @@ python main.py --verbose
 python main.py --reset
 python main.py --status
 python main.py --ticks 2000
+python main.py --ablate --freeze-tick 150 --budget 80
 ```
 
 Tests:
@@ -64,8 +73,8 @@ python -m unittest discover -s tests -v
 ```text
 .
 ├── main.py
-├── core/           # fixed kernel: terms, reducer, enumerator, limits
-├── cognition/      # mutable state: library, DL proposals, predictor, evolution
+├── core/           # kernel: terms, reducer, enumerator, quotation, limits
+├── cognition/      # library, behavior, G1, predictor, evolution, ablation
 ├── storage/        # JSONL events, atomic JSON checkpoints
 ├── tests/
 ├── state/          # runtime (created on first run)
@@ -77,16 +86,21 @@ python -m unittest discover -s tests -v
 Implemented:
 
 - SK combinatory substrate and leftmost-outermost reducer
-- size-ordered bootstrap enumerator (G0) over `{S, K}` only
-- description-length abstraction proposal / accept / reject (minimum size 5, so a single application cannot become a name)
-- promotion as a version-pointer change, with rollback
-- memory predictor (expanded-term hash → outcome)
+- quotation / AST encoding (`[S K K]`, `encode_ast`)
+- behavioral probes (apply under-applied terms to `{S, K}` until they compute)
+- G0 size-ordered enumerator over `{S, K}` only
+- G1: instantiate known macros in a fixed probe grammar; competes with G0
+- description-length macros over *behaviors*, not raw candidate syntax
+- historical occurrences vs future reuse
+- semantic class on each macro (identity, existing primitive, stuck, novel, …)
+- structural spine predictor (not an exact-term lookup table)
+- dependency-safe retirement
+- G0 vs G1(L_T) ablation
 - checkpoint / resume
-- live terminal reporting
 
-Not built yet (on purpose):
+Not built yet:
 
-- learned candidate generators
+- a *learned* generator (G1 is still host machinery)
 - learned evaluators
 - richer substrates
 - external data (bytes, audio, images, text)
@@ -96,21 +110,23 @@ Not built yet (on purpose):
 
 These are host choices, not learned cognition:
 
-- SK combinators and leftmost-outermost reduction
+- SK combinators, leftmost-outermost reduction, and a Quote constructor
 - G0 enumerates only `{S, K}` by increasing node count
-- abstractions are frequent subterms of size ≥ 5 that shrink `DL(L)+DL(D|L)`
-- G0 does **not** adopt new names as generators (that coupling gamed DL with a wrapper tower)
+- G1 instantiates macros in a fixed `{S, K}` probe grammar — it does **not** dump every name into G0
+- probe arguments are `{S, K}` at arities 1–3
+- macros are frequent subterms of size ≥ 5 that shrink `DL(L)+DL(D|L)` where D is computed behaviors
 - description length is integer node count, not Kolmogorov complexity
-- the first environment is the system's own term space; there is no external world
+- the first environment is the system's own term space
 
 ## What is learned vs hard-coded
 
 | Hard-coded (kernel) | Learned (cognitive state) |
 |---|---|
-| SK syntax and reducer | abstraction names and definitions |
+| SK syntax, reducer, Quote | abstraction names and definitions |
 | resource limits | which chunks are active |
-| G0 enumerator | library genealogy, reuse counts |
-| DL formula | version pointer (promotion / rollback) |
-| checkpoint format | archive of experience |
+| G0 enumerator and G1 schedule | library genealogy, future reuse |
+| DL formula and probe set | version pointer (promotion / rollback) |
+| spine-key predictor *form* | spine → behavior-class counts |
+| checkpoint format | archive of behaviors |
 
 The original construction spec is in [`docs/foundation-spec.md`](docs/foundation-spec.md).

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from core.limits import Limits
-from core.term import Apply, Atom, Reference, Term, is_primitive, term_depth, term_size
+from core.term import Apply, Atom, Quote, Reference, Term, is_primitive, term_depth, term_size
 
 
 Lookup = Callable[[str], Optional[Term]]
@@ -88,6 +88,10 @@ def _step(term: Term, lookup: Lookup, max_depth: int, depth: int) -> Term | None
     s_red = _s_redex(term)
     if s_red is not None:
         return s_red
+
+    if isinstance(term, Quote):
+        # Quoted syntax is data. Never reduce under a quote.
+        return None
 
     if isinstance(term, Reference):
         defn = lookup(term.name)

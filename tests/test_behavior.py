@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+import unittest
+
+from tests.helpers import K, S
+
+from cognition.behavior import observe_program
+from core.limits import Limits
+
+
+class TestBehavior(unittest.TestCase):
+    def test_k_in_context_computes(self) -> None:
+        behaviors = observe_program(K(), lambda _n: None, Limits(), tick=1, generator="G0")
+        self.assertTrue(any(b.steps == 0 and not b.args for b in behaviors))
+        computed = [b for b in behaviors if b.computed]
+        self.assertTrue(computed, "K in argument context should reduce")
+        self.assertTrue(any(b.behavior_class.startswith("existing primitive") or b.behavior_class.startswith("copy_arg") for b in computed))
+
+    def test_s_needs_three_args(self) -> None:
+        behaviors = observe_program(S(), lambda _n: None, Limits(), tick=1, generator="G0")
+        self.assertTrue(any(b.steps > 0 for b in behaviors))

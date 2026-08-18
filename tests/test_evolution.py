@@ -59,17 +59,37 @@ class TestEvolution(unittest.TestCase):
 
         limits = Limits(max_generated_size=7, retire_every=10_000)
         state = CognitiveState()
+        state.search.mode = "g0"
         for _ in range(80):
             result = cognitive_step(state, limits)
             cand = result.display.get("candidate")
             if not cand:
                 continue
-            # Even after a discovery, G0 must keep enumerating primitives.
             self.assertNotIn("A", cand)
 
-        # referenced_names on last generated term via archive
         for entry in state.archive.entries.values():
-            self.assertEqual(referenced_names(entry.term), ())
+            if entry.generator == "G0":
+                self.assertEqual(referenced_names(entry.term), ())
+
+    def test_macro_accepted_starts_with_zero_future_reuse(self) -> None:
+        limits = Limits(
+            max_generated_size=9,
+            retire_every=10_000,
+            propose_every=5,
+        )
+        state = CognitiveState()
+        state.search.mode = "g0"
+        kinds: set[str] = set()
+        for _ in range(200):
+            result = cognitive_step(state, limits)
+            kinds.update(e.kind for e in result.events)
+            if state.library.active_items():
+                break
+        self.assertIn("MACRO_ACCEPTED", kinds)
+        self.assertNotIn("DISCOVERY", kinds)
+        first = state.library.active_items()[0]
+        self.assertEqual(first.future_reuse, 0)
+        self.assertGreaterEqual(first.discovery_occurrences, 4)
 
     def test_step_is_deterministic(self) -> None:
         limits = Limits(max_generated_size=7, retire_every=10_000)

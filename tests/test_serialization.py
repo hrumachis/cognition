@@ -4,7 +4,7 @@ import unittest
 
 from tests.helpers import I_term, K, S, app
 
-from core.term import from_obj, parse_pretty, pretty, to_obj
+from core.term import Quote, from_obj, parse_pretty, pretty, to_obj
 from storage.objects import content_hash, dump_term, load_term
 
 
@@ -31,6 +31,12 @@ class TestSerialization(unittest.TestCase):
     def test_pretty_left_associative(self) -> None:
         self.assertEqual(pretty(app(S(), K(), K())), "S K K")
         self.assertEqual(pretty(app(S(), app(K(), K()))), "S (K K)")
+
+    def test_quote_roundtrip(self) -> None:
+        term = Quote(app(S(), K(), K()))
+        self.assertEqual(from_obj(to_obj(term)), term)
+        self.assertEqual(parse_pretty(pretty(term)), term)
+        self.assertEqual(pretty(term), "[S K K]")
 
 
 if __name__ == "__main__":

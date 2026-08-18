@@ -128,6 +128,10 @@ def pretty_key(term: Term) -> str:
         return f"A:{term.name}"
     if isinstance(term, Reference):
         return f"R:{term.name}"
+    from core.term import Quote
+
+    if isinstance(term, Quote):
+        return f"Q({pretty_key(term.body)})"
     return f"P({pretty_key(term.func)},{pretty_key(term.arg)})"
 
 

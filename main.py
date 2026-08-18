@@ -1,10 +1,11 @@
-"""Host entry point. Run the cognitive loop until interrupted.
+"""Host entry point.
 
     python main.py
     python main.py --verbose
     python main.py --reset
     python main.py --status
     python main.py --ticks 1000
+    python main.py --ablate --freeze-tick 150 --budget 80
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from cognition.ablation import format_report, run_ablation
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
 from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, Limits
@@ -29,6 +31,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--ticks", type=int, default=0, help="run this many ticks then stop (0 = forever)")
     p.add_argument("--state-dir", type=Path, default=Path("state"), help="checkpoint directory")
     p.add_argument("--seed", type=int, default=0, help="deterministic seed (reserved)")
+    p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
+    p.add_argument("--freeze-tick", type=int, default=150, help="ablation freeze tick")
+    p.add_argument("--budget", type=int, default=80, help="ablation ticks per arm")
     return p.parse_args(argv)
 
 
@@ -38,10 +43,8 @@ def make_limits() -> Limits:
 
 def load_or_init(store: CheckpointStore, seed: int) -> CognitiveState:
     if store.exists():
-        state = store.load()
-        return state
-    state = CognitiveState(seed=seed)
-    return state
+        return store.load()
+    return CognitiveState(seed=seed)
 
 
 def print_status(state: CognitiveState) -> None:
@@ -52,27 +55,41 @@ def print_status(state: CognitiveState) -> None:
     )
     print(f"tick: {state.tick}")
     print(f"cognitive version: {state.version}")
-    print(f"generator: {state.search.active} size={state.search.enumerator.size} index={state.search.enumerator.index}")
+    print(
+        f"generator: mode={state.search.mode} active={state.search.active} "
+        f"G0 size={state.search.g0.size} idx={state.search.g0.index} "
+        f"emitted G0={state.search.g0_emitted} G1={state.search.g1_emitted}"
+    )
     print(f"abstractions: {payload['abstractions']} (active {payload['active']})")
     print(f"max abstraction depth: {payload['max_depth']}")
     print(f"archive unique: {len(state.archive)}")
-    print(f"archive raw size: {payload['archive_raw_size']}")
+    print(f"behaviors: {payload['behaviors']} computed={payload['computed']}")
+    print(f"behavior DL raw: {payload['archive_raw_size']}")
     print(f"encoded size: {payload['encoded_size']}")
     print(f"compression: {payload['compression']:.2f}x")
     print(f"terms executed: {stats.terms_executed}")
     print(f"average reduction steps: {avg_steps:.2f}")
-    print(f"useful discoveries / 10k ticks: {stats.discoveries_per(10_000):.3f}")
-    print(f"predictor: {state.predictor.correct}/{state.predictor.attempts} ({state.predictor.score():.3f})")
+    print(f"macros accepted: {stats.abstractions_accepted}")
+    print(f"discoveries (subsequent utility) / 10k: {stats.discoveries_per(10_000):.3f}")
+    print(
+        f"predictor: exact {state.predictor.exact_correct}/{state.predictor.attempts} "
+        f"({state.predictor.score():.3f}) "
+        f"class {state.predictor.class_correct}/{state.predictor.attempts} "
+        f"({state.predictor.class_score():.3f})"
+    )
     print(f"rejected abstractions: {stats.abstractions_rejected}")
     print(f"retired abstractions: {stats.abstractions_retired}")
     print(f"promotions: {stats.promotions}")
     print(f"rollbacks: {stats.rollbacks}")
+    if stats.last_macro:
+        print(f"last macro: {stats.last_macro} at tick {stats.last_macro_tick}")
     if stats.last_discovery:
         print(f"last discovery: {stats.last_discovery} at tick {stats.last_discovery_tick}")
     for item in state.library.active_items():
         print(
             f"  {item.id} := {item.definition_size} nodes "
-            f"gain={item.dl_gain:.1f} reuse={item.reuse_count} "
+            f"gain={item.dl_gain:.1f} hist={item.discovery_occurrences} "
+            f"future={item.future_reuse} class={item.behavior_class} "
             f"depth={state.library.depth_of(item.id)}"
         )
 
@@ -92,12 +109,14 @@ def render_events(
 
     if display.get("exhausted"):
         if verbose or tick % 100 == 0:
-            print(f"[tick {_fmt_tick(tick)}] generator exhausted at size {state.search.enumerator.size}")
+            print(f"[tick {_fmt_tick(tick)}] generator exhausted ({display.get('generator')})")
         return
 
-    highlighted = kinds & {"DISCOVERY", "LIBRARY", "SEARCH CANDIDATE", "META", "RETIRE", "PROMOTE"}
+    highlighted = kinds & {"MACRO_ACCEPTED", "DISCOVERY", "LIBRARY", "META", "RETIRE", "PROMOTE"}
     early = tick <= 3
     if verbose or early or highlighted:
+        if "MACRO_ACCEPTED" in kinds:
+            _print_macro(events, tick)
         if "DISCOVERY" in kinds:
             _print_discovery(events, tick)
         if "META" in kinds:
@@ -105,29 +124,52 @@ def render_events(
         if "RETIRE" in kinds:
             for ev in events:
                 if ev.kind == "RETIRE":
-                    print(f"[tick {_fmt_tick(tick)}] RETIRE {ev.payload['id']} dl {ev.payload['old_dl']}->{ev.payload['new_dl']}")
+                    print(
+                        f"[tick {_fmt_tick(tick)}] RETIRE {ev.payload['id']} "
+                        f"dl {ev.payload['old_dl']}->{ev.payload['new_dl']}"
+                    )
         if verbose or early:
             print(f"[tick {_fmt_tick(tick)}]")
+            print(f"generator={display.get('generator')}")
             print(f"candidate size={display.get('candidate_size')}")
+            print(f"context={display.get('context')}")
             print(f"result size={display.get('result_size')}")
             print(f"reductions={display.get('reductions')}")
             if verbose:
                 print(f"candidate: {display.get('candidate')}")
                 print(f"result: {display.get('result')} ({display.get('status')})")
+                print(f"behavior class: {display.get('behavior_class')}")
                 print(f"prediction: {display.get('prediction')}")
             print()
     elif tick % DEFAULT_LIMITS.status_every == 0:
         payload = library_status_payload(state)
         print(
             f"[tick {_fmt_tick(tick)}] "
+            f"{display.get('generator')} "
             f"size={display.get('candidate_size')} "
-            f"result={display.get('result_size')} "
+            f"ctx={display.get('context')} "
             f"steps={display.get('reductions')} "
             f"lib={display.get('library_size')} "
-            f"archive={display.get('archive')} "
+            f"beh={payload['behaviors']} "
             f"abs={payload['active']} "
             f"comp={payload['compression']:.2f}x"
         )
+
+
+def _print_macro(events: list[StepEvent], tick: int) -> None:
+    for ev in events:
+        if ev.kind != "MACRO_ACCEPTED":
+            continue
+        p = ev.payload
+        print()
+        print(f"[tick {_fmt_tick(tick)}] MACRO ACCEPTED {p['id']}")
+        print(f"syntax: {p['syntax']}")
+        print(f"normal form: {p['normal_form']}")
+        print(f"historical occurrences: {p['historical_occurrences']}")
+        print(f"past DL gain: {p['past_dl_gain']}")
+        print(f"future reuse: {p['future_reuse']}")
+        print(f"behavior class: {p['behavior_class']}")
+        print()
 
 
 def _print_discovery(events: list[StepEvent], tick: int) -> None:
@@ -136,13 +178,10 @@ def _print_discovery(events: list[StepEvent], tick: int) -> None:
             continue
         p = ev.payload
         print()
-        print(f"[tick {_fmt_tick(tick)}] DISCOVERY")
-        print(f"new abstraction: {p['id']}")
-        print(f"definition size: {p['definition_size']}")
-        print(f"archive saving: {p['archive_saving']} symbols")
-        print(f"reuse opportunities: {p['reuse_opportunities']}")
-        print(f"accepted: yes")
-        print(f"definition: {p['definition']}")
+        print(f"[tick {_fmt_tick(tick)}] DISCOVERY {p['id']}")
+        print(f"subsequent utility: future reuse {p['future_reuse']}")
+        print(f"context: {p.get('context')}")
+        print(f"outcome: {p.get('outcome')}")
         print()
 
 
@@ -182,7 +221,7 @@ def run_session(
 
     if report:
         if state.tick == 0:
-            print("cognition v0 — SK substrate, empty library")
+            print("cognition v0 — SK substrate, G0/G1 compete, behavioral probes")
             print("ctrl+c checkpoints and exits")
             print()
         else:
@@ -210,7 +249,7 @@ def run_session(
                 print(f"[tick {_fmt_tick(state.tick)}] LIBRARY")
                 print(f"abstractions: {payload['abstractions']}")
                 print(f"active: {payload['active']}")
-                print(f"archive raw size: {payload['archive_raw_size']}")
+                print(f"behavior DL raw: {payload['archive_raw_size']}")
                 print(f"encoded size: {payload['encoded_size']}")
                 print(f"compression: {payload['compression']:.2f}x")
                 print()
@@ -228,13 +267,22 @@ def run_session(
 
 
 def main(argv: list[str] | None = None) -> int:
-    # A research loop is useless if the terminal stays silent under block buffering.
     try:
         sys.stdout.reconfigure(line_buffering=True)
     except (AttributeError, OSError):
         pass
     args = parse_args(argv)
     state_dir: Path = args.state_dir
+    if args.ablate:
+        limits = make_limits()
+        report = run_ablation(
+            freeze_tick=args.freeze_tick,
+            budget=args.budget,
+            limits=limits,
+            seed=args.seed,
+        )
+        print(format_report(report))
+        return 0
     if args.status:
         store = CheckpointStore(state_dir)
         if not store.exists():

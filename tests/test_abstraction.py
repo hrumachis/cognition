@@ -43,7 +43,7 @@ class TestAbstraction(unittest.TestCase):
         self.assertEqual(compressed, app(Reference(name), K()))
         self.assertEqual(pretty(compressed), f"{name} K")
 
-    def test_reuse_count_increments(self) -> None:
+    def test_future_reuse_ignores_historical_tick(self) -> None:
         lib = Library()
         name = lib.allocate_id()
         lib.add(
@@ -51,15 +51,53 @@ class TestAbstraction(unittest.TestCase):
                 id=name,
                 definition=app(S(), K()),
                 parents=(),
-                discovery_tick=1,
+                discovery_tick=10,
                 discovery_context="test",
                 dl_gain=2.0,
+                discovery_occurrences=5,
+                future_reuse=0,
             )
         )
         compressed = lib.compress(I_term())
-        hits = lib.reuse_hits(compressed)
+        hits, first = lib.transfer_hits(compressed, tick=10)
+        self.assertEqual(hits, [])
+        self.assertEqual(lib.get(name).future_reuse, 0)
+        self.assertEqual(lib.get(name).discovery_occurrences, 5)
+        hits, first = lib.transfer_hits(compressed, tick=11)
         self.assertEqual(hits, [name])
-        self.assertEqual(lib.get(name).reuse_count, 1)
+        self.assertEqual(first, [name])
+        self.assertEqual(lib.get(name).future_reuse, 1)
+
+    def test_cannot_retire_parent_of_active_child(self) -> None:
+        lib = Library()
+        a1 = lib.allocate_id()
+        lib.add(
+            Abstraction(
+                id=a1,
+                definition=app(S(), K()),
+                parents=(),
+                discovery_tick=1,
+                discovery_context="t",
+                dl_gain=1.0,
+            )
+        )
+        a2 = lib.allocate_id()
+        lib.add(
+            Abstraction(
+                id=a2,
+                definition=app(Reference(a1), K()),
+                parents=(a1,),
+                discovery_tick=2,
+                discovery_context="t",
+                dl_gain=1.0,
+            )
+        )
+        self.assertFalse(lib.can_retire(a1))
+        self.assertFalse(lib.retire(a1))
+        self.assertTrue(lib.get(a1).active)
+        self.assertTrue(lib.can_retire(a2))
+        self.assertTrue(lib.retire(a2))
+        self.assertTrue(lib.can_retire(a1))
 
     def test_genealogy_depth(self) -> None:
         lib = Library()

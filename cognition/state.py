@@ -1,19 +1,20 @@
 """Cognitive state and experience archive.
 
-The archive is append-only experience. Library/predictor/search are
-the mutable cognitive structures. Promotion is a version-pointer
-change; older versions remain for rollback.
+The archive keeps generated syntax for diagnostics and a separate
+behavior log. Description length and proposal use behaviors
+(computations and outcomes), not raw candidate syntax.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from cognition.behavior import Behavior
 from cognition.library import Library
 from cognition.predictor import Predictor
 from cognition.search import Search
 from core.term import Term, subterms, term_size
-from storage.objects import content_hash, dump_term, load_term
+from storage.objects import content_hash
 
 
 @dataclass
@@ -22,13 +23,19 @@ class Stats:
     terms_executed: int = 0
     unique_terms: int = 0
     unique_results: int = 0
+    unique_behaviors: int = 0
+    computed_behaviors: int = 0
     abstractions_accepted: int = 0
     abstractions_rejected: int = 0
     abstractions_retired: int = 0
     total_reduction_steps: int = 0
     promotions: int = 0
     rollbacks: int = 0
+    proposals_evaluated: int = 0
+    macro_ticks: list[int] = field(default_factory=list)
     discovery_ticks: list[int] = field(default_factory=list)
+    last_macro: str = ""
+    last_macro_tick: int = 0
     last_discovery: str = ""
     last_discovery_tick: int = 0
 
@@ -37,7 +44,6 @@ class Stats:
             return 0.0
         lo = self.ticks - window
         n = sum(1 for t in self.discovery_ticks if t > lo)
-        # Scale to "per window" even if we have run fewer ticks.
         span = min(self.ticks, window)
         if span <= 0:
             return 0.0
@@ -49,13 +55,19 @@ class Stats:
             "terms_executed": self.terms_executed,
             "unique_terms": self.unique_terms,
             "unique_results": self.unique_results,
+            "unique_behaviors": self.unique_behaviors,
+            "computed_behaviors": self.computed_behaviors,
             "abstractions_accepted": self.abstractions_accepted,
             "abstractions_rejected": self.abstractions_rejected,
             "abstractions_retired": self.abstractions_retired,
             "total_reduction_steps": self.total_reduction_steps,
             "promotions": self.promotions,
             "rollbacks": self.rollbacks,
+            "proposals_evaluated": self.proposals_evaluated,
+            "macro_ticks": list(self.macro_ticks),
             "discovery_ticks": list(self.discovery_ticks),
+            "last_macro": self.last_macro,
+            "last_macro_tick": self.last_macro_tick,
             "last_discovery": self.last_discovery,
             "last_discovery_tick": self.last_discovery_tick,
         }
@@ -67,13 +79,19 @@ class Stats:
             terms_executed=int(obj.get("terms_executed", 0)),
             unique_terms=int(obj.get("unique_terms", 0)),
             unique_results=int(obj.get("unique_results", 0)),
+            unique_behaviors=int(obj.get("unique_behaviors", 0)),
+            computed_behaviors=int(obj.get("computed_behaviors", 0)),
             abstractions_accepted=int(obj.get("abstractions_accepted", 0)),
             abstractions_rejected=int(obj.get("abstractions_rejected", 0)),
             abstractions_retired=int(obj.get("abstractions_retired", 0)),
             total_reduction_steps=int(obj.get("total_reduction_steps", 0)),
             promotions=int(obj.get("promotions", 0)),
             rollbacks=int(obj.get("rollbacks", 0)),
+            proposals_evaluated=int(obj.get("proposals_evaluated", 0)),
+            macro_ticks=[int(x) for x in obj.get("macro_ticks", [])],
             discovery_ticks=[int(x) for x in obj.get("discovery_ticks", [])],
+            last_macro=str(obj.get("last_macro", "")),
+            last_macro_tick=int(obj.get("last_macro_tick", 0)),
             last_discovery=str(obj.get("last_discovery", "")),
             last_discovery_tick=int(obj.get("last_discovery_tick", 0)),
         )
@@ -89,6 +107,7 @@ class ArchiveEntry:
     steps: int
     tick: int
     frequency: int = 1
+    generator: str = "G0"
 
     def to_obj(self) -> dict:
         from core.term import to_obj
@@ -102,6 +121,7 @@ class ArchiveEntry:
             "steps": self.steps,
             "tick": self.tick,
             "frequency": self.frequency,
+            "generator": self.generator,
         }
 
     @classmethod
@@ -118,12 +138,15 @@ class ArchiveEntry:
             steps=int(obj["steps"]),
             tick=int(obj["tick"]),
             frequency=int(obj.get("frequency", 1)),
+            generator=str(obj.get("generator", "G0")),
         )
 
 
 class Archive:
     def __init__(self) -> None:
         self.entries: dict[str, ArchiveEntry] = {}
+        self.behaviors: list[Behavior] = []
+        self.behavior_hashes: set[str] = set()
         self.subterm_counts: dict[str, int] = {}
         self.subterm_terms: dict[str, Term] = {}
         self.raw_size: int = 0
@@ -135,23 +158,26 @@ class Archive:
     def seen_keys(self) -> set[str]:
         from core.generator import pretty_key
 
-        return {pretty_key(e.term) for e in self.entries.values()}
+        keys = {pretty_key(e.term) for e in self.entries.values()}
+        for beh in self.behaviors:
+            keys.add(pretty_key(beh.applied))
+        return keys
 
     def terms(self) -> list[Term]:
-        # Multiset: repeat by frequency so DL reflects experience, not just support.
         out: list[Term] = []
         for entry in self.entries.values():
             out.extend([entry.term] * entry.frequency)
         return out
 
     def experience_terms(self) -> list[Term]:
-        """Candidates plus successful results. D in DL(L)+DL(D|L)."""
+        """Computations and outcomes. Not raw unused candidate syntax."""
         out: list[Term] = []
-        for entry in self.entries.values():
-            out.extend([entry.term] * entry.frequency)
-            if entry.result is not None and entry.status == "NORMAL":
-                if entry.result_hash != entry.term_hash:
-                    out.extend([entry.result] * entry.frequency)
+        for beh in self.behaviors:
+            if beh.steps <= 0:
+                continue
+            out.append(beh.applied)
+            if beh.outcome != beh.applied:
+                out.append(beh.outcome)
         return out
 
     def unique_terms(self) -> list[Term]:
@@ -165,12 +191,11 @@ class Archive:
         steps: int,
         tick: int,
         max_new_subterms: int,
+        generator: str = "G0",
     ) -> bool:
-        """Record experience. Returns True if this was a new unique term."""
         h = content_hash(term)
         if h in self.entries:
             self.entries[h].frequency += 1
-            self._count_subterms(term, max_new_subterms)
             return False
         result_hash = content_hash(result) if result is not None else None
         self.entries[h] = ArchiveEntry(
@@ -181,9 +206,21 @@ class Archive:
             status=status,
             steps=steps,
             tick=tick,
+            generator=generator,
         )
         self.raw_size += term_size(term)
-        self._count_subterms(term, max_new_subterms)
+        return True
+
+    def add_behavior(self, behavior: Behavior) -> bool:
+        h = content_hash(behavior.applied)
+        self.behaviors.append(behavior)
+        if h in self.behavior_hashes:
+            return False
+        self.behavior_hashes.add(h)
+        if behavior.steps > 0:
+            self._count_subterms(behavior.applied, max_new=64)
+            if behavior.outcome != behavior.applied:
+                self._count_subterms(behavior.outcome, max_new=64)
         return True
 
     def _count_subterms(self, term: Term, max_new: int) -> None:
@@ -200,9 +237,13 @@ class Archive:
     def mark_rejected(self, term_hash: str) -> None:
         self.rejected_hashes.add(term_hash)
 
+    def outcome_hashes(self) -> set[str]:
+        return {content_hash(b.outcome) for b in self.behaviors}
+
     def to_obj(self) -> dict:
         return {
             "entries": [e.to_obj() for e in self.entries.values()],
+            "behaviors": [b.to_obj() for b in self.behaviors],
             "rejected_hashes": sorted(self.rejected_hashes),
         }
 
@@ -213,8 +254,8 @@ class Archive:
             entry = ArchiveEntry.from_obj(raw)
             archive.entries[entry.term_hash] = entry
             archive.raw_size += term_size(entry.term) * entry.frequency
-            for _ in range(entry.frequency):
-                archive._count_subterms(entry.term, max_new=10_000)
+        for raw in obj.get("behaviors", []):
+            archive.add_behavior(Behavior.from_obj(raw))
         archive.rejected_hashes = set(obj.get("rejected_hashes", []))
         return archive
 
@@ -253,14 +294,13 @@ class CognitiveState:
     tick: int = 0
     version: int = 0
     seed: int = 0
-    schema_version: int = 1
+    schema_version: int = 2
     library: Library = field(default_factory=Library)
     predictor: Predictor = field(default_factory=Predictor)
     search: Search = field(default_factory=Search)
     archive: Archive = field(default_factory=Archive)
     stats: Stats = field(default_factory=Stats)
     history: list[VersionRecord] = field(default_factory=list)
-    # Snapshots of previous libraries, keyed by version. Used for rollback.
     library_snapshots: dict[int, Library] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

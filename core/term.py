@@ -43,12 +43,23 @@ class Reference:
 
 
 @dataclass(frozen=True, slots=True)
+class Quote:
+    """Quoted syntax. The body is data; the reducer does not enter it.
+
+    This is a kernel constructor, not a learned cognitive primitive. It
+    exists so a program can be handed its own AST as a term.
+    """
+
+    body: "Term"
+
+
+@dataclass(frozen=True, slots=True)
 class Apply:
     func: Term
     arg: Term
 
 
-Term = Union[Atom, Reference, Apply]
+Term = Union[Atom, Reference, Quote, Apply]
 
 
 def is_primitive(term: Term, name: str) -> bool:
@@ -56,21 +67,27 @@ def is_primitive(term: Term, name: str) -> bool:
 
 
 def term_size(term: Term) -> int:
-    """Node count. Atom/Reference = 1; Apply = 1 + |func| + |arg|."""
+    """Node count. Atom/Reference = 1; Quote = 1 + |body|; Apply = 1 + |func| + |arg|."""
     if isinstance(term, Apply):
         return 1 + term_size(term.func) + term_size(term.arg)
+    if isinstance(term, Quote):
+        return 1 + term_size(term.body)
     return 1
 
 
 def term_depth(term: Term) -> int:
     if isinstance(term, Apply):
         return 1 + max(term_depth(term.func), term_depth(term.arg))
+    if isinstance(term, Quote):
+        return 1 + term_depth(term.body)
     return 1
 
 
 def leaf_count(term: Term) -> int:
     if isinstance(term, Apply):
         return leaf_count(term.func) + leaf_count(term.arg)
+    if isinstance(term, Quote):
+        return leaf_count(term.body)
     return 1
 
 
@@ -80,11 +97,15 @@ def subterms(term: Term) -> Iterator[Term]:
     if isinstance(term, Apply):
         yield from subterms(term.func)
         yield from subterms(term.arg)
+    elif isinstance(term, Quote):
+        yield from subterms(term.body)
 
 
 def fold_term(term: Term, on_leaf: Callable[[Term], Term]) -> Term:
     if isinstance(term, Apply):
         return Apply(fold_term(term.func, on_leaf), fold_term(term.arg, on_leaf))
+    if isinstance(term, Quote):
+        return Quote(fold_term(term.body, on_leaf))
     return on_leaf(term)
 
 
@@ -97,6 +118,8 @@ def replace_subterm(term: Term, target: Term, replacement: Term) -> Term:
             replace_subterm(term.func, target, replacement),
             replace_subterm(term.arg, target, replacement),
         )
+    if isinstance(term, Quote):
+        return Quote(replace_subterm(term.body, target, replacement))
     return term
 
 
@@ -111,7 +134,7 @@ def referenced_names(term: Term) -> tuple[str, ...]:
 
 
 def expand_references(term: Term, lookup: Callable[[str], Term | None]) -> Term:
-    """Fully expand library references. Unknown refs stay stuck."""
+    """Fully expand library references. Unknown refs stay stuck. Quote is opaque."""
 
     def go(t: Term) -> Term:
         if isinstance(t, Reference):
@@ -121,15 +144,19 @@ def expand_references(term: Term, lookup: Callable[[str], Term | None]) -> Term:
             return go(defn)
         if isinstance(t, Apply):
             return Apply(go(t.func), go(t.arg))
+        if isinstance(t, Quote):
+            return t
         return t
 
     return go(term)
 
 
 def pretty(term: Term) -> str:
-    """Left-associative pretty printer: SKK vs S (K K)."""
+    """Left-associative pretty printer: SKK vs S (K K). Quotes are […]."""
     if isinstance(term, (Atom, Reference)):
         return term.name
+    if isinstance(term, Quote):
+        return f"[{pretty(term.body)}]"
     func_s = pretty(term.func)
     arg_s = pretty(term.arg)
     if isinstance(term.arg, Apply):
@@ -154,7 +181,7 @@ def _tokenize(text: str) -> list[str]:
             if buf:
                 tokens.append("".join(buf))
                 buf = []
-        elif ch in "()":
+        elif ch in "()[]":
             if buf:
                 tokens.append("".join(buf))
                 buf = []
@@ -168,7 +195,7 @@ def _tokenize(text: str) -> list[str]:
 
 def _parse_app(tokens: list[str]) -> tuple[Term, list[str]]:
     first, tokens = _parse_atom(tokens)
-    while tokens and tokens[0] != ")":
+    while tokens and tokens[0] not in ")]":
         nxt, tokens = _parse_atom(tokens)
         first = Apply(first, nxt)
     return first, tokens
@@ -183,8 +210,13 @@ def _parse_atom(tokens: list[str]) -> tuple[Term, list[str]]:
         if not rest or rest[0] != ")":
             raise ValueError("missing closing paren")
         return inner, rest[1:]
-    if tok == ")":
-        raise ValueError("unexpected ')'")
+    if tok == "[":
+        inner, rest = _parse_app(rest)
+        if not rest or rest[0] != "]":
+            raise ValueError("missing closing bracket")
+        return Quote(inner), rest[1:]
+    if tok in ")]":
+        raise ValueError(f"unexpected {tok!r}")
     if tok in PRIMITIVES:
         return Atom(tok), rest
     return Reference(tok), rest
@@ -195,6 +227,8 @@ def to_obj(term: Term) -> dict:
         return {"t": "atom", "n": term.name}
     if isinstance(term, Reference):
         return {"t": "ref", "n": term.name}
+    if isinstance(term, Quote):
+        return {"t": "quote", "b": to_obj(term.body)}
     return {"t": "ap", "f": to_obj(term.func), "a": to_obj(term.arg)}
 
 
@@ -206,6 +240,8 @@ def from_obj(obj: object) -> Term:
         return Atom(str(obj["n"]))
     if kind == "ref":
         return Reference(str(obj["n"]))
+    if kind == "quote":
+        return Quote(from_obj(obj["b"]))
     if kind == "ap":
         return Apply(from_obj(obj["f"]), from_obj(obj["a"]))
     raise ValueError(f"unknown term kind: {kind!r}")

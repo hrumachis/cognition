@@ -1,8 +1,7 @@
 """Atomic checkpoint and restore.
 
-A checkpoint is a JSON document plus the archive. Writes go to a
-temp file and are replaced into place so a crash cannot leave a
-half-written checkpoint as the only copy.
+Schema 2 adds behaviors, G1 search state, and split reuse fields.
+Schema 1 checkpoints still load; missing fields take defaults.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from cognition.state import Archive, CognitiveState, Stats, VersionRecord
 from core.limits import Limits
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class CheckpointStore:
@@ -52,19 +51,19 @@ class CheckpointStore:
 
     def load(self) -> CognitiveState:
         payload = json.loads(self.path.read_text(encoding="utf-8"))
-        if int(payload.get("schema_version", 0)) != SCHEMA_VERSION:
-            raise ValueError(
-                f"unsupported checkpoint schema {payload.get('schema_version')}"
-            )
+        schema = int(payload.get("schema_version", 0))
+        if schema not in (1, 2):
+            raise ValueError(f"unsupported checkpoint schema {schema}")
+        library = Library.from_obj(payload["library"])
         state = CognitiveState(
             tick=int(payload["tick"]),
             version=int(payload["version"]),
             seed=int(payload.get("seed", 0)),
             schema_version=SCHEMA_VERSION,
-            library=Library.from_obj(payload["library"]),
-            predictor=Predictor.from_obj(payload["predictor"]),
-            search=Search.restore(payload["search"]),
-            stats=Stats.from_obj(payload["stats"]),
+            library=library,
+            predictor=Predictor.from_obj(payload.get("predictor", {})),
+            search=Search.restore(payload.get("search", {}), library),
+            stats=Stats.from_obj(payload.get("stats", {})),
             history=[VersionRecord.from_obj(h) for h in payload.get("history", [])],
         )
         snaps = {}

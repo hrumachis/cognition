@@ -1,8 +1,10 @@
 """Learned symbol library.
 
-An abstraction is a name bound to a term. The library is the system's
-evolving internal language. Genealogy is preserved; retirement hides a
-symbol from the active alphabet without erasing history.
+An abstraction is a name bound to a term. Genealogy is preserved;
+retirement hides a symbol without erasing history.
+
+Historical occurrence count at acceptance is not reuse. Reuse is
+only counted on ticks strictly after discovery_tick.
 """
 
 from __future__ import annotations
@@ -20,19 +22,23 @@ class Abstraction:
     discovery_tick: int
     discovery_context: str
     dl_gain: float
-    reuse_count: int = 0
+    discovery_occurrences: int = 0
+    future_reuse: int = 0
     execution_cost: int = 0
     helped: int = 0
     failed: int = 0
     active: bool = True
+    behavior_class: str = "unknown"
+    normal_form_pretty: str = ""
 
     @property
     def definition_size(self) -> int:
         return term_size(self.definition)
 
     @property
-    def depth(self) -> int:
-        return 0  # filled by Library.depth
+    def reuse_count(self) -> int:
+        """Transfer reuse only. Historical sightings are discovery_occurrences."""
+        return self.future_reuse
 
     def to_obj(self) -> dict:
         from core.term import to_obj
@@ -44,17 +50,23 @@ class Abstraction:
             "discovery_tick": self.discovery_tick,
             "discovery_context": self.discovery_context,
             "dl_gain": self.dl_gain,
-            "reuse_count": self.reuse_count,
+            "discovery_occurrences": self.discovery_occurrences,
+            "future_reuse": self.future_reuse,
             "execution_cost": self.execution_cost,
             "helped": self.helped,
             "failed": self.failed,
             "active": self.active,
+            "behavior_class": self.behavior_class,
+            "normal_form_pretty": self.normal_form_pretty,
         }
 
     @classmethod
     def from_obj(cls, obj: dict) -> "Abstraction":
         from core.term import from_obj
 
+        hist = obj.get("discovery_occurrences")
+        if hist is None:
+            hist = obj.get("reuse_count", 0)
         return cls(
             id=obj["id"],
             definition=from_obj(obj["definition"]),
@@ -62,11 +74,14 @@ class Abstraction:
             discovery_tick=int(obj.get("discovery_tick", 0)),
             discovery_context=str(obj.get("discovery_context", "")),
             dl_gain=float(obj.get("dl_gain", 0.0)),
-            reuse_count=int(obj.get("reuse_count", 0)),
+            discovery_occurrences=int(hist),
+            future_reuse=int(obj.get("future_reuse", 0)),
             execution_cost=int(obj.get("execution_cost", 0)),
             helped=int(obj.get("helped", 0)),
             failed=int(obj.get("failed", 0)),
             active=bool(obj.get("active", True)),
+            behavior_class=str(obj.get("behavior_class", "unknown")),
+            normal_form_pretty=str(obj.get("normal_form_pretty", "")),
         )
 
 
@@ -108,9 +123,31 @@ class Library:
     def add(self, abstr: Abstraction) -> None:
         self.items[abstr.id] = abstr
 
+    def ancestors(self, name: str) -> set[str]:
+        item = self.items.get(name)
+        if item is None:
+            return set()
+        out = set(item.parents)
+        for parent in item.parents:
+            out |= self.ancestors(parent)
+        return out
+
+    def active_dependents(self, name: str) -> list[str]:
+        return [
+            a.id
+            for a in self.active_items()
+            if a.id != name and name in self.ancestors(a.id)
+        ]
+
+    def can_retire(self, name: str) -> bool:
+        """Refuse to retire a parent while an active child still names it."""
+        return not self.active_dependents(name)
+
     def retire(self, name: str) -> bool:
         item = self.items.get(name)
         if item is None or not item.active:
+            return False
+        if not self.can_retire(name):
             return False
         item.active = False
         return True
@@ -147,12 +184,10 @@ class Library:
 
     def compress(self, term: Term) -> Term:
         """Greedy largest-first replacement of definitions by references."""
-        changed = True
         current = term
         active = self.by_size_desc()
         if not active:
             return current
-        # Bounded passes: each pass must shrink node count to continue.
         for _ in range(1 + len(active)):
             changed = False
             for abstr in active:
@@ -164,15 +199,23 @@ class Library:
                 break
         return current
 
-    def reuse_hits(self, compressed: Term) -> list[str]:
-        hits = []
+    def transfer_hits(self, compressed: Term, tick: int) -> tuple[list[str], list[str]]:
+        """Count future reuse only. Returns (all post-discovery hits, first transfers)."""
+        hits: list[str] = []
+        first: list[str] = []
         for name in referenced_names(compressed):
             item = self.items.get(name)
-            if item is not None:
-                item.reuse_count += 1
-                item.helped += 1
-                hits.append(name)
-        return hits
+            if item is None or not item.active:
+                continue
+            if tick <= item.discovery_tick:
+                continue
+            was = item.future_reuse
+            item.future_reuse += 1
+            item.helped += 1
+            hits.append(name)
+            if was == 0:
+                first.append(name)
+        return hits, first
 
     def to_obj(self) -> dict:
         return {
