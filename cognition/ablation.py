@@ -29,11 +29,15 @@ from cognition.evolution import cognitive_step
 from cognition.g1 import available_count
 from cognition.library import Abstraction, Library
 from cognition.probation import ProbationTrial
+from cognition.holdout import holdout_pretty_keys, sk_terms_of_size
 from cognition.protocol import PROTOCOL_VERSION, source_commit
 from cognition.state import CognitiveState
+from core.generator import pretty_key
 from core.limits import Limits
 from core.term import Apply, Atom, Term, expand_references, term_size
 from storage.objects import content_hash
+
+H2_G0_MAX_SIZE = 13
 
 
 @dataclass
@@ -77,6 +81,12 @@ class ControlSummary:
     dl_std: float
     nontrivial_mean: float
     nontrivial_std: float
+    reduction_steps_mean: float = 0.0
+    reduction_steps_std: float = 0.0
+    nontrivial_per_candidate_mean: float = 0.0
+    nontrivial_per_candidate_std: float = 0.0
+    nontrivial_per_step_mean: float = 0.0
+    nontrivial_per_step_std: float = 0.0
 
 
 @dataclass
@@ -215,6 +225,13 @@ def run_arm(
     state.heldout = True
     if library_override is not None:
         state.library = library_override.copy()
+    eval_gen_size = limits.max_generated_size
+    if mode == "g0":
+        # Training may have capped G0 at size 11. H2 continues into size 13
+        # on the clone only. The 512 H1 programs stay out of this stream.
+        state.search.g0.max_size = H2_G0_MAX_SIZE
+        eval_gen_size = H2_G0_MAX_SIZE
+        state.archive._seen_keys |= holdout_pretty_keys()
 
     freeze_applied = set(frozen.archive.behavior_hashes)
     freeze_nf = {content_hash(b.outcome) for b in frozen.archive.behaviors}
@@ -232,7 +249,7 @@ def run_arm(
         max_reductions=limits.max_reductions,
         max_term_size=limits.max_term_size,
         max_depth=limits.max_depth,
-        max_generated_size=limits.max_generated_size,
+        max_generated_size=eval_gen_size,
         max_output_size=limits.max_output_size,
         propose_every=10**9,
         retire_every=0,
@@ -307,6 +324,20 @@ def run_arm(
     )
 
 
+def g0_eval_available(seen: set[str], max_size: int = H2_G0_MAX_SIZE) -> int:
+    """Unseen {S,K} terms G0 can still emit under the H2 size-13 horizon.
+
+    H1/H3 holdout pretty-keys are reserved and are not H2 candidates.
+    """
+    blocked = seen | holdout_pretty_keys()
+    n = 0
+    for size in range(1, max_size + 1, 2):
+        for term in sk_terms_of_size(size):
+            if pretty_key(term) not in blocked:
+                n += 1
+    return n
+
+
 def _arm_job(job: dict) -> tuple[str, ArmResult]:
     """Module-level worker so Windows spawn can pickle it."""
     result = run_arm(
@@ -342,6 +373,7 @@ def run_ablation(
     shuf_lib = library_shuffled(frozen.library, seed + 2)
     rej_lib = library_rejected_matched(frozen.library, frozen.probation_log, seed + 3)
     avail = [
+        g0_eval_available(seen),
         available_count(real_lib, seen),
         available_count(rand_lib, seen),
     ]
@@ -468,12 +500,21 @@ def _control_replicates(
 def _summarize_controls(arms: list[ArmResult]) -> ControlSummary:
     dls = [a.dl_y_given_l_real for a in arms]
     nts = [a.novel_nontrivial for a in arms]
+    steps = [float(a.reduction_steps) for a in arms]
+    npc = [a.nontrivial_per_candidate for a in arms]
+    nps = [a.nontrivial_per_step for a in arms]
     return ControlSummary(
         n=len(arms),
         dl_mean=_mean(dls),
         dl_std=_std(dls),
         nontrivial_mean=_mean(nts),
         nontrivial_std=_std(nts),
+        reduction_steps_mean=_mean(steps),
+        reduction_steps_std=_std(steps),
+        nontrivial_per_candidate_mean=_mean(npc),
+        nontrivial_per_candidate_std=_std(npc),
+        nontrivial_per_step_mean=_mean(nps),
+        nontrivial_per_step_std=_std(nps),
     )
 
 
@@ -497,7 +538,8 @@ def format_report(report: AblationReport) -> str:
         f"ablation protocol={report.protocol} commit={report.source_commit} "
         f"freeze_tick={report.freeze_tick} asked={report.budget} "
         f"matched={report.matched_budget} macros={report.macros_at_freeze}  "
-        f"(training=G0 only, learning frozen, equal candidate budget)",
+        f"(training=G0 only, learning frozen, equal candidate budget; "
+        f"G0 eval horizon={H2_G0_MAX_SIZE}, H1 holdout excluded)",
         "",
         "This compares a handcrafted G1 grammar under content controls.",
         "A G1(real) < G0 result is evidence about this G1 policy on this benchmark,",
@@ -552,13 +594,17 @@ def format_report(report: AblationReport) -> str:
     if report.random_controls is not None:
         rc, sc = report.random_controls, report.shuffled_controls
         lines.append("")
-        lines.append(
-            f"controls random n={rc.n}: DL(Y|L_real) {rc.dl_mean:.2f}±{rc.dl_std:.2f}  "
-            f"nontriv {rc.nontrivial_mean:.2f}±{rc.nontrivial_std:.2f}"
-        )
+        lines.extend(_format_control_block("random", rc))
         if sc is not None:
-            lines.append(
-                f"controls shuffled n={sc.n}: DL(Y|L_real) {sc.dl_mean:.2f}±{sc.dl_std:.2f}  "
-                f"nontriv {sc.nontrivial_mean:.2f}±{sc.nontrivial_std:.2f}"
-            )
+            lines.extend(_format_control_block("shuffled", sc))
     return "\n".join(lines)
+
+
+def _format_control_block(label: str, c: ControlSummary) -> list[str]:
+    return [
+        f"controls {label} n={c.n}: DL(Y|L_real) {c.dl_mean:.2f}±{c.dl_std:.2f}  "
+        f"nontriv {c.nontrivial_mean:.2f}±{c.nontrivial_std:.2f}",
+        f"  reduction_steps {c.reduction_steps_mean:.2f}±{c.reduction_steps_std:.2f}  "
+        f"nontriv/cand {c.nontrivial_per_candidate_mean:.4f}±{c.nontrivial_per_candidate_std:.4f}  "
+        f"nontriv/step {c.nontrivial_per_step_mean:.4f}±{c.nontrivial_per_step_std:.4f}",
+    ]

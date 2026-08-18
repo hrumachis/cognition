@@ -4,7 +4,7 @@ tick,450
 cognitive_version,2
 seed,0
 heldout,0
-source_commit,e9ee554cb97ee6e14e78949d63793a47bf684826
+source_commit,96c3e79799f8261616469e8a795ba3cbb0c0df09
 protocol,experiment-v3
 run_commit,
 run_config_hash,

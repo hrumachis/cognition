@@ -5,7 +5,14 @@ from pathlib import Path
 
 from tests.helpers import ROOT
 
-from cognition.holdout import holdout_key, holdout_overlap, probe_reachable, select_holdout, sk_terms_of_size
+from cognition.holdout import (
+    holdout_key,
+    holdout_overlap,
+    holdout_pretty_keys,
+    probe_reachable,
+    select_holdout,
+    sk_terms_of_size,
+)
 from cognition.protocol import HOLDOUT_N, HOLDOUT_SIZE
 from core.term import term_size
 
@@ -30,6 +37,13 @@ class TestHoldout(unittest.TestCase):
         keys = [holdout_key(t) for t in a]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(keys, sorted(keys))
+
+    def test_holdout_pretty_keys_match_selected_terms(self) -> None:
+        from core.generator import pretty_key
+
+        keys = holdout_pretty_keys()
+        self.assertEqual(len(keys), HOLDOUT_N)
+        self.assertEqual(keys, frozenset(pretty_key(t) for t in select_holdout()))
 
     def test_v3_holdout_excludes_probe_reachable_size13(self) -> None:
         picked = select_holdout()

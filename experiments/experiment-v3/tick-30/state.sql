@@ -219,7 +219,7 @@ INSERT INTO "meta" VALUES('tick','30');
 INSERT INTO "meta" VALUES('cognitive_version','1');
 INSERT INTO "meta" VALUES('seed','0');
 INSERT INTO "meta" VALUES('heldout','0');
-INSERT INTO "meta" VALUES('source_commit','e9ee554cb97ee6e14e78949d63793a47bf684826');
+INSERT INTO "meta" VALUES('source_commit','96c3e79799f8261616469e8a795ba3cbb0c0df09');
 INSERT INTO "meta" VALUES('protocol','experiment-v3');
 INSERT INTO "meta" VALUES('run_commit','');
 INSERT INTO "meta" VALUES('run_config_hash','');

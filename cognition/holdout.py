@@ -8,6 +8,7 @@ must not import the reducer.
 from __future__ import annotations
 
 import hashlib
+from functools import lru_cache
 
 from cognition.protocol import HOLDOUT_N, HOLDOUT_SALT, HOLDOUT_SIZE, OFFICIAL_G0_MAX_SIZE
 from core.generator import pretty_key
@@ -71,6 +72,12 @@ def select_holdout(
         pool = [t for t in pool if not probe_reachable(t)]
     ranked = sorted(pool, key=lambda t: holdout_key(t, salt))
     return ranked[:n]
+
+
+@lru_cache(maxsize=1)
+def holdout_pretty_keys() -> frozenset[str]:
+    """Pretty-keys of the official H1/H3 holdout. H2 G0 must not emit these."""
+    return frozenset(pretty_key(t) for t in select_holdout())
 
 
 def holdout_overlap(archive, holdout: list[Term]) -> dict[str, int]:
