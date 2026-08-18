@@ -12,7 +12,7 @@ from cognition.library import Abstraction, Library
 from cognition.state import CognitiveState
 from core.limits import OFFICIAL_TRAINING_LIMITS
 from core.term import pretty
-from main import make_limits, run_session
+from main import _resume_guard, make_limits, run_session
 
 
 class TestOfficialProtocol(unittest.TestCase):
@@ -45,6 +45,23 @@ class TestOfficialProtocol(unittest.TestCase):
         state.search.g0.max_size = 11
         state.search.g0.size = 12
         self.assertFalse(official_training_complete(state))
+
+    def test_official_resume_refuses_commit_mismatch(self) -> None:
+        state = CognitiveState()
+        state.tick = 10
+        state.run_commit = "0" * 40
+        state.run_config_hash = "f" * 64
+        refuse, msg = _resume_guard(state, make_limits(official=True), official=True)
+        self.assertTrue(refuse)
+        self.assertIn("official resume refused", msg)
+
+    def test_development_resume_warns_on_mismatch(self) -> None:
+        state = CognitiveState()
+        state.tick = 10
+        state.run_commit = "0" * 40
+        refuse, msg = _resume_guard(state, make_limits(), official=False)
+        self.assertFalse(refuse)
+        self.assertIn("WARNING", msg)
 
     def test_official_session_uses_size_13_enumerator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

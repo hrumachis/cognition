@@ -30,6 +30,8 @@ class Limits:
     probation_tau: int = 2
     # v4: anti-unified schemas compete with exact chunks. Arm E sets False.
     allow_schemas: bool = True
+    # Replay the committed v3 probation-trial prior into ProposalModel at t=0.
+    use_v3_prior: bool = False
 
 
 DEFAULT_LIMITS = Limits()

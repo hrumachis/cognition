@@ -70,6 +70,36 @@ class TestStructuralPredictor(unittest.TestCase):
             msg="fixed codebook must charge a prior cost on the first observation",
         )
 
+    def test_expert_bits_are_not_the_mixture(self) -> None:
+        pred = Predictor()
+        lib = Library()
+        for applied, outcome in (
+            (app(K(), S(), K()), S()),
+            (app(K(), K(), S()), K()),
+            (app(S(), S()), app(S(), S())),
+        ):
+            pred.observe(applied, outcome, "NORMAL", 1, lib)
+        from cognition.behavior import Behavior
+
+        behs = [
+            Behavior(
+                program=app(K(), S(), S()),
+                args=(),
+                applied=app(K(), S(), S()),
+                outcome=S(),
+                status="NORMAL",
+                steps=1,
+                tick=1,
+                behavior_class="copy_arg_0",
+            )
+        ]
+        mix = pred.expert_bits(behs, lib, "mix")
+        raw = pred.expert_bits(behs, None, "raw")
+        abs_bits = pred.expert_bits(behs, lib, "abs")
+        self.assertGreater(mix, 0.0)
+        self.assertGreater(raw, 0.0)
+        self.assertGreater(abs_bits, 0.0)
+
     def test_mixture_matches_single_expert_without_library(self) -> None:
         pred = Predictor()
         lib = Library()

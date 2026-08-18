@@ -128,7 +128,7 @@ def _step(term: Term, lookup: Lookup, max_depth: int, depth: int) -> Term | None
 
         if isinstance(term.arg, Reference):
             defn = lookup(term.arg.name)
-            if defn is not None:
+            if defn is not None and not is_schema_pattern(defn):
                 return Apply(term.func, defn)
 
     return None

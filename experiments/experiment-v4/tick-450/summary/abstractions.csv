@@ -1,6 +1,6 @@
-id,status,definition,definition_size,parents,depth,discovery_tick,discovery_context,historical_dl_gain,historical_occurrences,future_reuse,g1_reuse,natural_future_reuse,heldout_reuse,future_dl_gain,behavior_class,normal_form
-A0001,active,S (K S),5,,1,10,probation@tick10,13.0,5,18,0,18,0,9.0,stuck,S (K S)
-A0007,active,S K X0,5,,1,70,probation@tick70,63.0,35,62,0,62,0,5.0,identity,S K X0
-A0009,active,S (S X0),5,,1,90,probation@tick90,107.0,71,25,0,25,0,3.0,stuck,S (S X0)
-A0015,active,S (K K),5,,1,150,probation@tick150,81.0,21,13,0,13,0,5.0,stuck,S (K K)
-A0021,active,X0 (S S),5,,1,210,probation@tick210,97.0,56,41,0,41,0,3.0,stuck,X0 (S S)
+id,status,kind,n_schema_vars,definition,definition_size,parents,depth,discovery_tick,discovery_context,historical_dl_gain,historical_occurrences,future_reuse,g1_reuse,natural_future_reuse,heldout_reuse,future_dl_gain,behavior_class,normal_form
+A0001,active,exact,0,S (K S),5,,1,10,probation@tick10,13.0,5,19,0,19,0,9.0,stuck,S (K S)
+A0006,active,schema,1,X0 (S K),5,,1,60,probation@tick60,73.0,36,64,0,64,0,3.0,stuck,X0 (S K)
+A0007,active,schema,1,S K X0,5,,1,70,probation@tick70,63.0,35,61,0,61,0,5.0,identity,S K X0
+A0012,active,exact,0,S (S S),5,,1,120,probation@tick120,57.0,16,15,0,15,0,9.0,stuck,S (S S)
+A0023,active,schema,1,S S (X0 S),7,,1,230,probation@tick230,103.0,28,3,0,3,0,23.0,stuck,S S (X0 S)

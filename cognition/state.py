@@ -53,6 +53,16 @@ class Stats:
     last_macro_tick: int = 0
     last_discovery: str = ""
     last_discovery_tick: int = 0
+    schema_candidates_considered: int = 0
+    schema_candidates_tested: int = 0
+    schema_probations: int = 0
+    schema_positive: int = 0
+    schema_promoted: int = 0
+    exact_candidates_considered: int = 0
+    exact_candidates_tested: int = 0
+    exact_probations: int = 0
+    exact_positive: int = 0
+    exact_promoted: int = 0
 
     def discoveries_per(self, window: int) -> float:
         if self.ticks <= 0:
@@ -89,6 +99,16 @@ class Stats:
             "last_macro_tick": self.last_macro_tick,
             "last_discovery": self.last_discovery,
             "last_discovery_tick": self.last_discovery_tick,
+            "schema_candidates_considered": self.schema_candidates_considered,
+            "schema_candidates_tested": self.schema_candidates_tested,
+            "schema_probations": self.schema_probations,
+            "schema_positive": self.schema_positive,
+            "schema_promoted": self.schema_promoted,
+            "exact_candidates_considered": self.exact_candidates_considered,
+            "exact_candidates_tested": self.exact_candidates_tested,
+            "exact_probations": self.exact_probations,
+            "exact_positive": self.exact_positive,
+            "exact_promoted": self.exact_promoted,
         }
 
     @classmethod
@@ -114,6 +134,16 @@ class Stats:
             last_macro_tick=int(obj.get("last_macro_tick", 0)),
             last_discovery=str(obj.get("last_discovery", "")),
             last_discovery_tick=int(obj.get("last_discovery_tick", 0)),
+            schema_candidates_considered=int(obj.get("schema_candidates_considered", 0)),
+            schema_candidates_tested=int(obj.get("schema_candidates_tested", 0)),
+            schema_probations=int(obj.get("schema_probations", 0)),
+            schema_positive=int(obj.get("schema_positive", 0)),
+            schema_promoted=int(obj.get("schema_promoted", 0)),
+            exact_candidates_considered=int(obj.get("exact_candidates_considered", 0)),
+            exact_candidates_tested=int(obj.get("exact_candidates_tested", 0)),
+            exact_probations=int(obj.get("exact_probations", 0)),
+            exact_positive=int(obj.get("exact_positive", 0)),
+            exact_promoted=int(obj.get("exact_promoted", 0)),
         )
 
 

@@ -25,7 +25,8 @@
       "probation_window": 20,
       "propose_every": 10,
       "retire_every": 200,
-      "status_every": 25
+      "status_every": 25,
+      "use_v3_prior": false
     },
     "min_abstraction_size": 5,
     "min_dl_gain": 2,
@@ -36,18 +37,18 @@
     "size11_raw_term_count": 3238,
     "size13_raw_term_count": 20134
   },
-  "config_hash": "8e6b7f1e0f670bf9e7103d45f9739f897c46c2789f39cf9b5dffdaf351587749",
-  "dirty_at_start": null,
+  "config_hash": "683c23185ee104ec3c3374036c572c64cc6e28e3ec91397e0a58e6ccb49a9559",
+  "dirty_at_start": true,
   "dirty_now": true,
   "notes": "session exit",
   "probation": 2,
   "probation_trials": 1,
   "promoted": 1,
   "protocol": "experiment-v4",
-  "run_commit": "711f53b547e393719460026021b4b58e56205275",
-  "run_config_hash": "8e6b7f1e0f670bf9e7103d45f9739f897c46c2789f39cf9b5dffdaf351587749",
+  "run_commit": "07f3d23704f84c0e0991e0fb62bb5167b30ff882",
+  "run_config_hash": "683c23185ee104ec3c3374036c572c64cc6e28e3ec91397e0a58e6ccb49a9559",
   "seed": 0,
-  "source_commit": "711f53b547e393719460026021b4b58e56205275",
+  "source_commit": "07f3d23704f84c0e0991e0fb62bb5167b30ff882",
   "tick": 30,
   "version": 1
 }

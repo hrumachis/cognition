@@ -194,6 +194,7 @@ def _consider_abstractions(
         return
     ineligible = set(state.archive.rejected_hashes)
     ineligible |= {content_hash(c.definition) for c in state.probation}
+    propose_stats: dict[str, int] = {}
     proposals = propose(
         library=state.library,
         archive_terms=experience,
@@ -201,8 +202,16 @@ def _consider_abstractions(
         ineligible=ineligible,
         model=state.proposal_model,
         allow_schemas=limits.allow_schemas,
+        stats_out=propose_stats,
     )
+    state.stats.schema_candidates_considered += propose_stats.get("schema_considered", 0)
+    state.stats.exact_candidates_considered += propose_stats.get("exact_considered", 0)
     state.stats.proposals_evaluated += len(proposals)
+    for prop in proposals:
+        if prop.kind == "schema":
+            state.stats.schema_candidates_tested += 1
+        else:
+            state.stats.exact_candidates_tested += 1
     accepted = 0
     for prop in proposals:
         gain = prop.exact_gain if prop.exact_gain is not None else 0.0
@@ -224,9 +233,7 @@ def _consider_abstractions(
             continue
         if accepted >= limits.max_abstractions_accepted_per_tick:
             break
-        if _start_probation(
-            state, prop.term, float(gain), prop.occurrences, events, kind=prop.kind
-        ):
+        if _start_probation(state, prop, float(gain), events):
             accepted += 1
             display["kind"] = "probation"
 
@@ -238,15 +245,18 @@ def _consider_abstractions(
 
 def _start_probation(
     state: CognitiveState,
-    definition: Term,
+    prop,
     gain: float,
-    occurrences: int,
     events: list[StepEvent],
-    kind: str = "exact",
 ) -> bool:
     """Historical MDL gate only. Does not change the cognitive library or version."""
+    definition = prop.term
+    occurrences = prop.occurrences
+    kind = prop.kind
     baseline_ids = state.library.promoted_names()
     bclass, nf = classify_definition(definition, state.library.lookup, Limits())
+    if prop.behavior_class and prop.behavior_class != "unknown":
+        bclass = prop.behavior_class
     trial = Abstraction(
         id="_trial",
         definition=definition,
@@ -287,9 +297,18 @@ def _start_probation(
         behavior_class=bclass,
         normal_form_pretty=pretty(nf),
         kind=kind,
+        model_p_useful=prop.model_p_useful,
+        model_expected_value=prop.model_expected_value,
+        historical_rank=prop.historical_rank,
+        model_rank=prop.model_rank,
+        selection=prop.selection,
     )
     state.probation.append(cand)
     state.stats.probations_started += 1
+    if kind == "schema":
+        state.stats.schema_probations += 1
+    else:
+        state.stats.exact_probations += 1
     state.stats.macro_ticks.append(state.tick)
     state.stats.last_macro = name
     state.stats.last_macro_tick = state.tick
@@ -345,8 +364,13 @@ def _observe_and_review_probation(
             continue
         score = cand.score
         programs = len(cand.helpful_programs)
-        useful = cand.helpful_uses > 0
+        useful = cand.score > 0
         _update_proposal_model(state, cand, useful)
+        if useful:
+            if cand.kind == "schema":
+                state.stats.schema_positive += 1
+            else:
+                state.stats.exact_positive += 1
         if score > tau and programs >= min_programs:
             state.probation_log.append(cand.to_trial("promote", state.tick))
             _promote_candidate(state, cand, events, display)
@@ -387,7 +411,7 @@ def _update_proposal_model(state: CognitiveState, cand: ProbationCandidate, usef
         depth=depth,
         kind=cand.kind,
     )
-    state.proposal_model.observe(feats, useful, cand.future_dl_saving)
+    state.proposal_model.observe(feats, useful, cand.score)
 
 
 def _promote_candidate(
@@ -403,6 +427,10 @@ def _promote_candidate(
     parent = state.version
     state.version += 1
     state.stats.macros_promoted += 1
+    if cand.kind == "schema":
+        state.stats.schema_promoted += 1
+    else:
+        state.stats.exact_promoted += 1
     state.library_snapshots = {0: state.library_snapshots.get(0, previous)}
     state.history.append(
         state.history[-1].__class__(

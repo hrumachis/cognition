@@ -59,10 +59,9 @@ def propose_schemas(
                 continue
             patterns[ph] = pattern
 
-    compressed = [library.compress(term) for term in archive_terms]
     ranked: list[Proposal] = []
     for ph, pattern in patterns.items():
-        matches = _count_matches(pattern, compressed)
+        matches = schema_support(pattern, subterm_counts, subterm_terms)
         if matches < MIN_OCCURRENCES:
             continue
         size = term_size(pattern)
@@ -83,7 +82,26 @@ def propose_schemas(
     return ranked
 
 
-def _count_matches(pattern: Term, terms: list[Term]) -> int:
+def schema_support(
+    pattern: Term,
+    subterm_counts: dict[str, int],
+    subterm_terms: dict[str, Term],
+) -> int:
+    """Match count from the compressed-subterm index. Equivalent to a full scan."""
+    names = schema_var_names(pattern)
+    n = 0
+    for h, count in subterm_counts.items():
+        term = subterm_terms.get(h)
+        if term is None:
+            continue
+        subst = match_schema(pattern, term)
+        if subst is not None and all(v in subst for v in names):
+            n += count
+    return n
+
+
+def schema_support_brute(pattern: Term, terms: list[Term]) -> int:
+    """Full-scan support. Tests prove this equals ``schema_support``."""
     names = schema_var_names(pattern)
     n = 0
     for term in terms:

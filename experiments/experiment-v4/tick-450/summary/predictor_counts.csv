@@ -1,30 +1,26 @@
 table,key,class,count
 spine,A0001:1,stuck,3
 spine,A0001:2,novel,8
+spine,A0006:1,copy_arg_0,4
+spine,A0006:1,copy_arg_2,2
+spine,A0006:1,novel,6
+spine,A0006:1,stuck,5
+spine,A0006:2,copy_arg_0,3
+spine,A0006:2,copy_arg_1,1
+spine,A0006:2,novel,13
+spine,A0006:2,stuck,3
+spine,A0006:3,copy_arg_2,2
+spine,A0006:3,existing primitive K,1
+spine,A0006:3,existing primitive S,1
+spine,A0006:3,novel,8
 spine,A0007:1,novel,4
 spine,A0007:1,stuck,12
 spine,A0007:2,copy_arg_0,12
 spine,A0007:2,copy_arg_2,18
 spine,A0007:3,novel,8
-spine,A0009:1,stuck,1
-spine,A0009:2,stuck,5
-spine,A0009:3,copy_arg_2,2
-spine,A0009:3,existing primitive K,1
-spine,A0009:3,existing primitive S,1
-spine,A0009:3,novel,6
-spine,A0015:1,stuck,3
-spine,A0015:2,copy_arg_0,2
-spine,A0015:2,copy_arg_1,2
-spine,A0015:2,novel,4
-spine,A0021:1,copy_arg_0,4
-spine,A0021:1,copy_arg_2,2
-spine,A0021:1,novel,6
-spine,A0021:1,stuck,4
-spine,A0021:2,copy_arg_0,3
-spine,A0021:2,copy_arg_1,1
-spine,A0021:2,novel,11
-spine,A0021:2,stuck,3
-spine,A0021:3,novel,12
+spine,A0012:1,stuck,3
+spine,A0012:2,novel,8
+spine,A0023:1,novel,2
 spine,K:0,stuck,1
 spine,K:1,novel,44
 spine,K:1,stuck,58
@@ -43,37 +39,33 @@ spine,K:4,copy_arg_2,2
 spine,K:4,novel,8
 spine,S:0,stuck,1
 spine,S:1,novel,44
-spine,S:1,stuck,58
-spine,S:2,novel,12
-spine,S:2,stuck,136
-spine,S:3,copy_arg_0,7
-spine,S:3,copy_arg_1,6
+spine,S:1,stuck,59
+spine,S:2,novel,10
+spine,S:2,stuck,140
+spine,S:3,copy_arg_0,9
+spine,S:3,copy_arg_1,8
 spine,S:3,copy_arg_2,14
-spine,S:3,novel,139
+spine,S:3,novel,143
 spine,S:4,copy_arg_0,2
 spine,S:4,copy_arg_1,1
 spine,S:4,copy_arg_2,1
 spine,S:4,novel,4
 head,A0001,novel,8
 head,A0001,stuck,3
+head,A0006,copy_arg_0,7
+head,A0006,copy_arg_1,1
+head,A0006,copy_arg_2,4
+head,A0006,existing primitive K,1
+head,A0006,existing primitive S,1
+head,A0006,novel,27
+head,A0006,stuck,8
 head,A0007,copy_arg_0,12
 head,A0007,copy_arg_2,18
 head,A0007,novel,12
 head,A0007,stuck,12
-head,A0009,copy_arg_2,2
-head,A0009,existing primitive K,1
-head,A0009,existing primitive S,1
-head,A0009,novel,6
-head,A0009,stuck,6
-head,A0015,copy_arg_0,2
-head,A0015,copy_arg_1,2
-head,A0015,novel,4
-head,A0015,stuck,3
-head,A0021,copy_arg_0,7
-head,A0021,copy_arg_1,1
-head,A0021,copy_arg_2,2
-head,A0021,novel,29
-head,A0021,stuck,7
+head,A0012,novel,8
+head,A0012,stuck,3
+head,A0023,novel,2
 head,K,copy_arg_0,169
 head,K,copy_arg_1,13
 head,K,copy_arg_2,4
@@ -81,29 +73,29 @@ head,K,existing primitive K,3
 head,K,existing primitive S,3
 head,K,novel,85
 head,K,stuck,59
-head,S,copy_arg_0,9
-head,S,copy_arg_1,7
+head,S,copy_arg_0,11
+head,S,copy_arg_1,9
 head,S,copy_arg_2,15
-head,S,novel,199
-head,S,stuck,195
+head,S,novel,201
+head,S,stuck,200
 arity,0,stuck,2
 arity,1,copy_arg_0,4
 arity,1,copy_arg_2,2
-arity,1,novel,98
-arity,1,stuck,139
-arity,2,copy_arg_0,182
-arity,2,copy_arg_1,7
+arity,1,novel,100
+arity,1,stuck,140
+arity,2,copy_arg_0,180
+arity,2,copy_arg_1,5
 arity,2,copy_arg_2,18
 arity,2,existing primitive K,2
 arity,2,existing primitive S,2
-arity,2,novel,35
-arity,2,stuck,144
-arity,3,copy_arg_0,7
-arity,3,copy_arg_1,13
+arity,2,novel,39
+arity,2,stuck,143
+arity,3,copy_arg_0,9
+arity,3,copy_arg_1,15
 arity,3,copy_arg_2,18
 arity,3,existing primitive K,2
 arity,3,existing primitive S,2
-arity,3,novel,198
+arity,3,novel,192
 arity,4,copy_arg_0,6
 arity,4,copy_arg_1,3
 arity,4,copy_arg_2,3

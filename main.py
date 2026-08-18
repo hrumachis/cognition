@@ -57,6 +57,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="v4 arm E: exact chunks only, no anti-unified schemas",
     )
     p.add_argument(
+        "--v3-prior",
+        action="store_true",
+        help="seed the proposal model from committed v3 probation trials",
+    )
+    p.add_argument(
+        "--train-only",
+        action="store_true",
+        help="do not run size-15 confirmation when training completes",
+    )
+    p.add_argument(
         "--snapshot",
         action="store_true",
         help="export experiments/<protocol>/tick-N snapshot and exit",
@@ -75,10 +85,36 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def make_limits(*, official: bool = False, exact_only: bool = False) -> Limits:
+def _resume_guard(state, limits: Limits, *, official: bool) -> tuple[bool, str]:
+    """Refuse official resume, or warn, when source/config drifted."""
+    if state.tick <= 0 or not state.run_commit:
+        return False, ""
+    prov = collect_provenance(limits, state.seed)
+    commit_mismatch = bool(state.run_commit) and state.run_commit != prov.commit
+    config_mismatch = bool(state.run_config_hash) and state.run_config_hash != prov.config_hash
+    if not commit_mismatch and not config_mismatch:
+        return False, ""
+    msg = (
+        "resume provenance mismatch: "
+        f"stored_commit={state.run_commit} now={prov.commit} "
+        f"stored_config={state.run_config_hash} now={prov.config_hash}"
+    )
+    if official:
+        return True, "official resume refused: " + msg
+    return False, "WARNING: " + msg + " — treating this as a development resume"
+
+
+def make_limits(
+    *,
+    official: bool = False,
+    exact_only: bool = False,
+    v3_prior: bool = False,
+) -> Limits:
     limits = OFFICIAL_TRAINING_LIMITS if official else DEFAULT_LIMITS
+    if official or v3_prior:
+        limits = replace(limits, use_v3_prior=True)
     if exact_only:
-        return replace(limits, allow_schemas=False)
+        limits = replace(limits, allow_schemas=False)
     return limits
 
 
@@ -406,18 +442,33 @@ def run_session(
     official: bool = False,
     snapshot_root: Path | None = None,
     exact_only: bool = False,
+    v3_prior: bool = False,
+    train_only: bool = False,
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
 
-    limits = make_limits(official=official, exact_only=exact_only)
+    limits = make_limits(official=official, exact_only=exact_only, v3_prior=v3_prior)
     store, state = load_or_init(state_dir, seed)
-    if official and not state.run_commit:
+    refuse, warning = _resume_guard(state, limits, official=official)
+    if refuse:
+        store.close()
+        raise SystemExit(warning)
+    if warning and report:
+        print(warning)
+        print()
+    if not state.run_commit:
         prov = collect_provenance(limits, seed)
         state.run_commit = prov.commit
         state.run_config_hash = prov.config_hash
         state.dirty_at_start = prov.dirty
+    if state.tick == 0 and limits.use_v3_prior and state.proposal_model.n_trials == 0:
+        from cognition.prior import apply_v3_prior
+
+        seeded = apply_v3_prior(state.proposal_model)
+        if report:
+            print(f"proposal model seeded from v3 prior: {seeded} trials")
     log = EventLog(state_dir / "events.jsonl")
     state.search.enumerator.max_size = limits.max_generated_size
     if mode:
@@ -508,7 +559,7 @@ def run_session(
             if snap is not None:
                 print(f"snapshot: {snap}")
         finished_now = official and reached_horizon and not started_complete
-        if finished_now and not interrupted:
+        if finished_now and not interrupted and not train_only:
             if report:
                 print()
                 print("official horizon reached — running untouched size-15 confirmation")
@@ -631,6 +682,8 @@ def main(argv: list[str] | None = None) -> int:
         official=args.official,
         snapshot_root=args.snapshot_root,
         exact_only=args.exact_only,
+        v3_prior=args.v3_prior,
+        train_only=args.train_only,
     )
     return 0
 

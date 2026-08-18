@@ -1,2 +1,2 @@
-id,verdict,proposal_tick,decided_tick,definition,historical_dl_gain,historical_occurrences,future_gains,future_dl_saving,n_future_obs,cost,score,helpful_programs,helpful_uses,helpful_contexts,base_version,base_ids,behavior_class
-A0001,promote,10,21,S (K S),13.0,5,0 0 0 0 0 0 0 4 0 4 0 4 0 4 0 0 0 0 0 0,16,20,7,9.0,4,4,K S,0,,stuck
+id,kind,n_schema_vars,model_p_useful_at_proposal,model_expected_value,historical_rank,model_rank,selection,verdict,proposal_tick,decided_tick,definition,historical_dl_gain,historical_occurrences,future_gains,future_dl_saving,n_future_obs,cost,score,helpful_programs,helpful_uses,helpful_contexts,base_version,base_ids,behavior_class
+A0001,exact,0,0.5,6.5,1,1,model,promote,10,21,S (K S),13.0,5,0 0 0 0 0 0 0 4 0 4 0 4 0 4 0 0 0 0 0 0,16,20,7,9.0,4,4,K S,0,,stuck

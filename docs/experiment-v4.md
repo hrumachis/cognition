@@ -12,7 +12,11 @@ v3 showed that exact subtree naming can discover transferable chunks (A0001) but
 
 **Mixture predictor.** Raw spine, compressed-abstraction spine, and schema spine are separate experts. Mixture weights update prequentially. A representation earns influence only by improving predictions.
 
-**Arm E vs arm P.** `--exact-only` is the exact-chunk control (arm E). Default is exact + schemas (arm P).
+**Arm E vs arm P.** `--exact-only` is the exact-chunk control (arm E). Default is exact + schemas (arm P). Official training and `--v3-prior` seed the proposal model from the committed v3 overnight trial records (`experiments/experiment-v3/proposal_prior.json`) so both arms start from the same M0. `--train-only` trains through size 13 without revealing the size-15 holdout.
+
+Proposal ranking is two-stage: MDL shortlist (~32), semantic classify, then 3 model picks + 1 deterministic MDL exploration slot. The model labels a trial useful when `G_A = future saving − definition cost > 0`, not from a single positive occurrence.
+
+Official resume refuses if `run_commit` or `run_config_hash` drifted. Development resume warns.
 
 ## Completion
 

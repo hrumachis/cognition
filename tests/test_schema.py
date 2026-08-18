@@ -4,8 +4,9 @@ import unittest
 
 from tests.helpers import K, S, app
 
-from cognition.abstraction import exact_gain, propose
+from cognition.abstraction import compressed_subterm_stats, exact_gain, propose
 from cognition.library import Abstraction, Library
+from cognition.schema import schema_support, schema_support_brute
 from core.reducer import reduce_term
 from core.schema import (
     anti_unify,
@@ -36,6 +37,53 @@ class TestSchema(unittest.TestCase):
         pattern = anti_unify(S(), K())
         self.assertEqual(pretty(pattern), "X0")
         self.assertFalse(is_valid_schema(pattern))
+
+    def test_schema_as_argument_stays_opaque(self) -> None:
+        pattern = app(S(), app(K(), Reference("X0")))
+        lookup = lambda name: pattern if name == "A0001" else None
+        a = Reference("A0001")
+        result = reduce_term(app(K(), a, S()), lookup=lookup)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.term, a)
+
+    def test_partial_schema_application_stays_valid(self) -> None:
+        pattern = app(S(), app(Reference("X0"), Reference("X1")))
+        lookup = lambda name: pattern if name == "A0001" else None
+        result = reduce_term(app(Reference("A0001"), S()), lookup=lookup)
+        self.assertTrue(result.ok)
+        self.assertEqual(pretty(result.term), "A0001 S")
+
+    def test_reduce_compressed_matches_original(self) -> None:
+        pattern = app(S(), app(K(), Reference("X0")))
+        lib = Library()
+        lib.install(
+            Abstraction(
+                id="A0001",
+                definition=pattern,
+                parents=(),
+                discovery_tick=1,
+                discovery_context="t",
+                dl_gain=4.0,
+            )
+        )
+        original = app(S(), app(K(), S()))
+        compressed = lib.compress(original)
+        self.assertEqual(pretty(compressed), "A0001 S")
+        raw = reduce_term(original)
+        via_lib = reduce_term(compressed, lookup=lib.lookup)
+        self.assertEqual(raw.status, via_lib.status)
+        self.assertEqual(raw.term, via_lib.term)
+
+    def test_indexed_support_matches_brute(self) -> None:
+        terms = []
+        for arg in (S(), K(), app(S(), S()), app(K(), K()), app(S(), K())):
+            terms.extend([app(S(), app(K(), arg))] * 3)
+        counts, mapping = compressed_subterm_stats(terms, Library())
+        pattern = app(S(), app(K(), Reference("X0")))
+        indexed = schema_support(pattern, counts, mapping)
+        brute = schema_support_brute(pattern, terms)
+        self.assertEqual(indexed, brute)
+        self.assertGreater(indexed, 0)
 
     def test_schema_redex_instantiates_on_apply(self) -> None:
         pattern = app(S(), app(K(), Reference("X0")))

@@ -13,8 +13,10 @@ import sqlite3
 from pathlib import Path
 
 from cognition.protocol import PROTOCOL_VERSION
+from cognition.proposal_model import ProposalModel
 from cognition.state import CognitiveState
 from core.limits import Limits
+from core.schema import is_schema_pattern, n_schema_vars
 from core.term import pretty
 from storage.provenance import collect_provenance
 
@@ -71,6 +73,7 @@ def export_snapshot(
     _write_csv(summary / "probation_trials.csv", _trial_rows(state))
     _write_csv(summary / "predictor.csv", [_predictor_row(state)])
     _write_csv(summary / "predictor_counts.csv", _predictor_count_rows(state))
+    _write_csv(summary / "proposal_model.csv", _proposal_model_rows(state.proposal_model))
     _write_csv(summary / "search.csv", [_search_row(state)])
     _write_csv(summary / "stats.csv", [_stats_row(state)])
     return dest
@@ -166,6 +169,8 @@ def _abstraction_rows(state: CognitiveState) -> list[dict]:
             {
                 "id": item.id,
                 "status": item.status,
+                "kind": "schema" if is_schema_pattern(item.definition) else "exact",
+                "n_schema_vars": n_schema_vars(item.definition),
                 "definition": pretty(item.definition),
                 "definition_size": item.definition_size,
                 "parents": " ".join(item.parents),
@@ -192,6 +197,8 @@ def _live_probation_rows(state: CognitiveState) -> list[dict]:
         rows.append(
             {
                 "id": cand.id,
+                "kind": cand.kind,
+                "n_schema_vars": n_schema_vars(cand.definition),
                 "definition": pretty(cand.definition),
                 "definition_size": cand.definition_size,
                 "proposal_tick": cand.proposal_tick,
@@ -207,6 +214,11 @@ def _live_probation_rows(state: CognitiveState) -> list[dict]:
                 "helpful_contexts": " | ".join(cand.helpful_contexts),
                 "base_version": cand.base_version,
                 "behavior_class": cand.behavior_class,
+                "model_p_useful_at_proposal": cand.model_p_useful,
+                "model_expected_value": cand.model_expected_value,
+                "historical_rank": cand.historical_rank,
+                "model_rank": cand.model_rank,
+                "selection": cand.selection,
             }
         )
     return rows
@@ -219,6 +231,13 @@ def _trial_rows(state: CognitiveState) -> list[dict]:
         rows.append(
             {
                 "id": trial.id,
+                "kind": trial.kind,
+                "n_schema_vars": n_schema_vars(trial.definition),
+                "model_p_useful_at_proposal": trial.model_p_useful,
+                "model_expected_value": trial.model_expected_value,
+                "historical_rank": trial.historical_rank,
+                "model_rank": trial.model_rank,
+                "selection": trial.selection,
                 "verdict": trial.verdict,
                 "proposal_tick": trial.proposal_tick,
                 "decided_tick": trial.decided_tick,
@@ -250,6 +269,13 @@ def _predictor_row(state: CognitiveState) -> dict:
         "unknown": pred.unknown,
         "nll_count": pred.nll_count,
         "coverage": pred.coverage(),
+        "mix_bits": pred.log_loss_bits,
+        "raw_bits": pred.raw_log_loss_bits,
+        "abs_bits": pred.abs_log_loss_bits,
+        "schema_bits": pred.schema_log_loss_bits,
+        "mix_raw": pred.mix_weights()[0],
+        "mix_abs": pred.mix_weights()[1],
+        "mix_schema": pred.mix_weights()[2],
         "log_loss_bits": pred.log_loss_bits,
         "majority_bits": pred.baseline_log_loss_bits,
         "head_bits": pred.head_log_loss_bits,
@@ -310,4 +336,43 @@ def _stats_row(state: CognitiveState) -> dict:
         "last_macro_tick": s.last_macro_tick,
         "last_discovery": s.last_discovery,
         "last_discovery_tick": s.last_discovery_tick,
+        "schema_candidates_considered": s.schema_candidates_considered,
+        "schema_candidates_tested": s.schema_candidates_tested,
+        "schema_probations": s.schema_probations,
+        "schema_positive": s.schema_positive,
+        "schema_promoted": s.schema_promoted,
+        "exact_candidates_considered": s.exact_candidates_considered,
+        "exact_candidates_tested": s.exact_candidates_tested,
+        "exact_probations": s.exact_probations,
+        "exact_positive": s.exact_positive,
+        "exact_promoted": s.exact_promoted,
     }
+
+
+def _proposal_model_rows(model: ProposalModel) -> list[dict]:
+    rows = [
+        {
+            "feature": "",
+            "value": "",
+            "n_trials": model.n_trials,
+            "n_useful": model.n_useful,
+            "p_useful": "",
+            "n": "",
+        }
+    ]
+    for feat, values in sorted(model.tables.items()):
+        for val, counts in sorted(values.items()):
+            useful = counts.get("useful", 0)
+            total = useful + counts.get("useless", 0)
+            p = (useful + 1.0) / (total + 2.0)
+            rows.append(
+                {
+                    "feature": feat,
+                    "value": val,
+                    "n_trials": model.n_trials,
+                    "n_useful": model.n_useful,
+                    "p_useful": round(p, 6),
+                    "n": total,
+                }
+            )
+    return rows

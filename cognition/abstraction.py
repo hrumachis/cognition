@@ -19,6 +19,9 @@ from core.term import Apply, Quote, Term, pretty, subterms, term_size
 from storage.objects import content_hash
 
 
+PROPOSE_CLASSIFY_CAP = 32
+
+
 @dataclass(frozen=True, slots=True)
 class Proposal:
     term: Term
@@ -27,6 +30,12 @@ class Proposal:
     estimated_gain: float
     exact_gain: float | None = None
     kind: str = "exact"
+    behavior_class: str = "unknown"
+    model_p_useful: float = 0.5
+    model_expected_value: float = 0.0
+    historical_rank: int = 0
+    model_rank: int = 0
+    selection: str = "model"
 
 
 def term_dl(term: Term) -> int:
@@ -89,6 +98,7 @@ def propose(
     ineligible: set[str] | None = None,
     model=None,
     allow_schemas: bool = True,
+    stats_out: dict | None = None,
 ) -> list[Proposal]:
     """Rank eligible subterms, then exactly score the top ``max_proposals``.
 
@@ -140,19 +150,26 @@ def propose(
             propose_schemas(library, archive_terms, subterm_counts, subterm_terms, blocked)
         )
 
-    ranked.sort(
-        key=lambda p: (
-            _proposal_value(p, library, model),
-            p.estimated_gain,
-            p.occurrences,
-            p.term_hash,
-        ),
+    if stats_out is not None:
+        stats_out["schema_considered"] = sum(1 for p in ranked if p.kind == "schema")
+        stats_out["exact_considered"] = sum(1 for p in ranked if p.kind == "exact")
+
+    ranked.sort(key=lambda p: (p.estimated_gain, p.occurrences, p.term_hash), reverse=True)
+    for i, prop in enumerate(ranked):
+        ranked[i] = _with_ranks(prop, historical_rank=i + 1)
+
+    shortlist = ranked[:PROPOSE_CLASSIFY_CAP]
+    annotated = [_annotate_proposal(p, library, model) for p in shortlist]
+    annotated.sort(
+        key=lambda p: (p.model_expected_value, p.estimated_gain, p.occurrences, p.term_hash),
         reverse=True,
     )
+    for i, prop in enumerate(annotated):
+        annotated[i] = _with_ranks(prop, model_rank=i + 1)
 
+    top = _select_with_exploration(annotated, ranked, max_proposals)
     scored: list[Proposal] = []
     old_dl = total_dl(archive_terms, library)
-    top = ranked[:max_proposals]
     gains = _score_gains(top, library, archive_terms, old_dl)
     for cand, gain in zip(top, gains):
         scored.append(
@@ -163,17 +180,47 @@ def propose(
                 estimated_gain=cand.estimated_gain,
                 exact_gain=float(gain),
                 kind=cand.kind,
+                behavior_class=cand.behavior_class,
+                model_p_useful=cand.model_p_useful,
+                model_expected_value=cand.model_expected_value,
+                historical_rank=cand.historical_rank,
+                model_rank=cand.model_rank,
+                selection=cand.selection,
             )
         )
     scored.sort(key=lambda p: (p.exact_gain or 0.0, p.estimated_gain), reverse=True)
     return scored
 
 
-def _proposal_value(prop: Proposal, library: Library, model) -> float:
-    if model is None:
-        return prop.estimated_gain
-    from cognition.proposal_model import candidate_features
+def _with_ranks(
+    prop: Proposal,
+    *,
+    historical_rank: int | None = None,
+    model_rank: int | None = None,
+    selection: str | None = None,
+) -> Proposal:
+    return Proposal(
+        term=prop.term,
+        term_hash=prop.term_hash,
+        occurrences=prop.occurrences,
+        estimated_gain=prop.estimated_gain,
+        exact_gain=prop.exact_gain,
+        kind=prop.kind,
+        behavior_class=prop.behavior_class,
+        model_p_useful=prop.model_p_useful,
+        model_expected_value=prop.model_expected_value,
+        historical_rank=prop.historical_rank if historical_rank is None else historical_rank,
+        model_rank=prop.model_rank if model_rank is None else model_rank,
+        selection=prop.selection if selection is None else selection,
+    )
 
+
+def _annotate_proposal(prop: Proposal, library: Library, model) -> Proposal:
+    from cognition.behavior import classify_definition
+    from cognition.proposal_model import candidate_features
+    from core.limits import Limits
+
+    bclass, _nf = classify_definition(prop.term, library.lookup, Limits())
     depth = 1
     parents = library.parents_of(prop.term)
     if parents:
@@ -182,11 +229,58 @@ def _proposal_value(prop: Proposal, library: Library, model) -> float:
         prop.term,
         occurrences=prop.occurrences,
         historical_gain=prop.estimated_gain,
-        behavior_class="unknown",
+        behavior_class=bclass,
         depth=depth,
         kind=prop.kind,
     )
-    return model.expected_value(feats, prop.estimated_gain)
+    if model is None:
+        p_useful = 0.5
+        value = prop.estimated_gain
+    else:
+        p_useful = model.p_useful(feats)
+        value = model.expected_value(feats, prop.estimated_gain)
+    return Proposal(
+        term=prop.term,
+        term_hash=prop.term_hash,
+        occurrences=prop.occurrences,
+        estimated_gain=prop.estimated_gain,
+        exact_gain=prop.exact_gain,
+        kind=prop.kind,
+        behavior_class=bclass,
+        model_p_useful=p_useful,
+        model_expected_value=value,
+        historical_rank=prop.historical_rank,
+        model_rank=prop.model_rank,
+        selection=prop.selection,
+    )
+
+
+def _select_with_exploration(
+    model_ranked: list[Proposal],
+    mdl_ranked: list[Proposal],
+    max_proposals: int,
+) -> list[Proposal]:
+    """Take the best model picks, then one deterministic MDL exploration slot."""
+    if max_proposals <= 0 or not model_ranked:
+        return []
+    n_explore = 1 if max_proposals >= 2 else 0
+    n_model = max_proposals - n_explore
+    chosen: list[Proposal] = []
+    seen: set[str] = set()
+    for prop in model_ranked:
+        if len(chosen) >= n_model:
+            break
+        chosen.append(_with_ranks(prop, selection="model"))
+        seen.add(prop.term_hash)
+    if n_explore:
+        for prop in mdl_ranked:
+            if prop.term_hash in seen:
+                continue
+            # Prefer the already-classified copy when the explorer is on the shortlist.
+            match = next((p for p in model_ranked if p.term_hash == prop.term_hash), prop)
+            chosen.append(_with_ranks(match, selection="explore"))
+            break
+    return chosen
 
 
 def _score_gains(

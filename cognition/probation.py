@@ -46,6 +46,11 @@ class ProbationCandidate:
     behavior_class: str = "unknown"
     normal_form_pretty: str = ""
     kind: str = "exact"
+    model_p_useful: float = 0.5
+    model_expected_value: float = 0.0
+    historical_rank: int = 0
+    model_rank: int = 0
+    selection: str = "model"
 
     @property
     def definition_size(self) -> int:
@@ -116,6 +121,11 @@ class ProbationCandidate:
             verdict=verdict,
             behavior_class=self.behavior_class,
             kind=self.kind,
+            model_p_useful=self.model_p_useful,
+            model_expected_value=self.model_expected_value,
+            historical_rank=self.historical_rank,
+            model_rank=self.model_rank,
+            selection=self.selection,
         )
 
     def to_obj(self) -> dict:
@@ -140,6 +150,11 @@ class ProbationCandidate:
             "behavior_class": self.behavior_class,
             "normal_form_pretty": self.normal_form_pretty,
             "kind": self.kind,
+            "model_p_useful": self.model_p_useful,
+            "model_expected_value": self.model_expected_value,
+            "historical_rank": self.historical_rank,
+            "model_rank": self.model_rank,
+            "selection": self.selection,
         }
 
     @classmethod
@@ -165,6 +180,11 @@ class ProbationCandidate:
             behavior_class=str(obj.get("behavior_class", "unknown")),
             normal_form_pretty=str(obj.get("normal_form_pretty", "")),
             kind=str(obj.get("kind", "exact")),
+            model_p_useful=float(obj.get("model_p_useful", 0.5)),
+            model_expected_value=float(obj.get("model_expected_value", 0.0)),
+            historical_rank=int(obj.get("historical_rank", 0)),
+            model_rank=int(obj.get("model_rank", 0)),
+            selection=str(obj.get("selection", "model")),
         )
 
     @classmethod
@@ -205,6 +225,11 @@ class ProbationTrial:
     verdict: str
     behavior_class: str = "unknown"
     kind: str = "exact"
+    model_p_useful: float = 0.5
+    model_expected_value: float = 0.0
+    historical_rank: int = 0
+    model_rank: int = 0
+    selection: str = "model"
 
     def to_obj(self) -> dict:
         from core.term import to_obj
@@ -227,6 +252,11 @@ class ProbationTrial:
             "verdict": self.verdict,
             "behavior_class": self.behavior_class,
             "kind": self.kind,
+            "model_p_useful": self.model_p_useful,
+            "model_expected_value": self.model_expected_value,
+            "historical_rank": self.historical_rank,
+            "model_rank": self.model_rank,
+            "selection": self.selection,
         }
 
     @classmethod
@@ -251,6 +281,11 @@ class ProbationTrial:
             verdict=str(obj.get("verdict", "")),
             behavior_class=str(obj.get("behavior_class", "unknown")),
             kind=str(obj.get("kind", "exact")),
+            model_p_useful=float(obj.get("model_p_useful", 0.5)),
+            model_expected_value=float(obj.get("model_expected_value", 0.0)),
+            historical_rank=int(obj.get("historical_rank", 0)),
+            model_rank=int(obj.get("model_rank", 0)),
+            selection=str(obj.get("selection", "model")),
         )
 
 

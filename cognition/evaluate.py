@@ -76,6 +76,11 @@ class ConfirmReport:
     prequential_bits: float
     prequential_majority_bits: float
     training_complete: bool
+    frozen_abs_bits: float = 0.0
+    frozen_schema_bits: float = 0.0
+    mix_raw: float = 0.0
+    mix_abs: float = 0.0
+    mix_schema: float = 0.0
     leave_one_out: list[dict] | None = None
     candidate_overlap: int = 0
     applied_overlap: int = 0
@@ -171,7 +176,6 @@ def evaluate_holdout(
     limits = limits or Limits()
     provenance = collect_provenance(limits, seed)
     pred_frozen = copy.deepcopy(frozen.predictor)
-    pred_raw = copy.deepcopy(frozen.predictor)
     pred_preq = copy.deepcopy(frozen.predictor)
     lookup = frozen.library.lookup
     terms = select_holdout()
@@ -186,7 +190,6 @@ def evaluate_holdout(
             tick=frozen.tick + 1 + i,
             pred_frozen=pred_frozen,
             pred_preq=pred_preq,
-            pred_raw=pred_raw,
             library=frozen.library,
         )
         behaviors.extend(probed)
@@ -210,12 +213,15 @@ def evaluate_holdout(
         dl_y_given_rejected=dls["rejected"],
         computed=len(computed),
         nontrivial=sum(1 for b in computed if b.nontrivial),
-        frozen_bits=pred_frozen.log_loss_bits - frozen.predictor.log_loss_bits,
-        frozen_majority_bits=pred_frozen.baseline_log_loss_bits
-        - frozen.predictor.baseline_log_loss_bits,
-        frozen_raw_bits=pred_raw.log_loss_bits - frozen.predictor.log_loss_bits,
-        frozen_raw_majority_bits=pred_raw.baseline_log_loss_bits
-        - frozen.predictor.baseline_log_loss_bits,
+        frozen_bits=frozen.predictor.expert_bits(behaviors, frozen.library, "mix"),
+        frozen_majority_bits=frozen.predictor.expert_bits(behaviors, frozen.library, "majority"),
+        frozen_raw_bits=frozen.predictor.expert_bits(behaviors, None, "raw"),
+        frozen_raw_majority_bits=frozen.predictor.expert_bits(behaviors, None, "majority"),
+        frozen_abs_bits=frozen.predictor.expert_bits(behaviors, frozen.library, "abs"),
+        frozen_schema_bits=frozen.predictor.expert_bits(behaviors, frozen.library, "schema"),
+        mix_raw=frozen.predictor.mix_weights()[0],
+        mix_abs=frozen.predictor.mix_weights()[1],
+        mix_schema=frozen.predictor.mix_weights()[2],
         prequential_bits=pred_preq.log_loss_bits - frozen.predictor.log_loss_bits,
         prequential_majority_bits=pred_preq.baseline_log_loss_bits
         - frozen.predictor.baseline_log_loss_bits,
@@ -346,7 +352,6 @@ def _probe_once(
     pred_frozen: Predictor,
     pred_preq: Predictor,
     library,
-    pred_raw: Predictor | None = None,
 ) -> list:
     from cognition.behavior import Behavior
 
@@ -367,12 +372,6 @@ def _probe_once(
                 applied, result.term, result.status, result.steps, library,
                 predicted=pt, predicted_class=pc, update=True,
             )
-            if pred_raw is not None:
-                rt, rc = pred_raw.predict(applied, None)
-                pred_raw.observe(
-                    applied, result.term, result.status, result.steps, None,
-                    predicted=rt, predicted_class=rc, update=False,
-                )
             bclass = classify_outcome(applied, result.term, result.status, result.steps)
             beh = Behavior(
                 program=program,
@@ -433,9 +432,13 @@ def format_confirm(report: ConfirmReport) -> str:
         f"  DL(Y|rejected)     {report.dl_y_given_rejected}",
         f"  random n={report.n_controls} mean={report.random_mean:.2f}±{report.random_std:.2f}",
         f"  rejected n={report.n_controls} mean={report.rejected_mean:.2f}±{report.rejected_std:.2f}",
-        "H3 prediction",
-        f"  CL frozen compressed {report.frozen_bits:.2f}  (majority {report.frozen_majority_bits:.2f})",
-        f"  CL frozen raw SK     {report.frozen_raw_bits:.2f}  (majority {report.frozen_raw_majority_bits:.2f})",
+        "H3 prediction (frozen expert tables; mix uses frozen weights)",
+        f"  CL mix               {report.frozen_bits:.2f}",
+        f"  CL raw               {report.frozen_raw_bits:.2f}",
+        f"  CL exact/compressed  {report.frozen_abs_bits:.2f}",
+        f"  CL schema            {report.frozen_schema_bits:.2f}",
+        f"  CL majority          {report.frozen_majority_bits:.2f}",
+        f"  w_raw={report.mix_raw:.3f} w_abs={report.mix_abs:.3f} w_schema={report.mix_schema:.3f}",
         f"  CL prequential       {report.prequential_bits:.2f}  (majority {report.prequential_majority_bits:.2f})",
         f"computed={report.computed} nontrivial={report.nontrivial}",
     ]

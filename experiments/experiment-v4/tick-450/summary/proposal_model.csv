@@ -1,0 +1,21 @@
+feature,value,n_trials,n_useful,p_useful,n
+,,43,10,,
+class,existing primitive K,43,10,0.2,3
+class,existing primitive S,43,10,0.2,3
+class,identity,43,10,0.666667,1
+class,novel,43,10,0.166667,4
+class,stuck,43,10,0.294118,32
+depth,1,43,10,0.25,42
+depth,2+,43,10,0.333333,1
+gain,11+,43,10,0.244444,43
+gain,2-4,43,10,0.5,0
+gain,5-10,43,10,0.5,0
+kind,exact,43,10,0.4,13
+kind,schema,43,10,0.1875,30
+learned,0,43,10,0.25,42
+learned,1,43,10,0.333333,1
+occ,4-5,43,10,0.666667,1
+occ,6-8,43,10,0.5,0
+occ,9+,43,10,0.227273,42
+size,5,43,10,0.263158,36
+size,7,43,10,0.222222,7

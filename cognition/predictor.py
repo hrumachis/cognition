@@ -59,6 +59,7 @@ class Predictor:
         self.head_log_loss_bits = 0.0
         self.arity_log_loss_bits = 0.0
         self.raw_log_loss_bits = 0.0
+        self.abs_log_loss_bits = 0.0
         self.schema_log_loss_bits = 0.0
         self.nll_count = 0
         # Prequential mixture weights: raw / compressed / schema.
@@ -134,6 +135,7 @@ class Predictor:
         )
         self.log_loss_bits += -math.log2(mix)
         self.raw_log_loss_bits += -math.log2(p_raw)
+        self.abs_log_loss_bits += -math.log2(p_spine)
         self.schema_log_loss_bits += -math.log2(p_schema)
         self.head_log_loss_bits += -math.log2(p_head)
         self.arity_log_loss_bits += -math.log2(p_arity)
@@ -196,6 +198,55 @@ class Predictor:
             return 0.0
         return self.attempts / self.nll_count
 
+    def mix_weights(self) -> tuple[float, float, float]:
+        total = self.mix_raw + self.mix_abs + self.mix_schema
+        if total <= 0:
+            return (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+        return (self.mix_raw / total, self.mix_abs / total, self.mix_schema / total)
+
+    def expert_prob(
+        self,
+        applied: Term,
+        outcome: Term,
+        status: str,
+        steps: int,
+        library: Library | None,
+        expert: str,
+    ) -> float:
+        """P(class | x) from one frozen expert. Does not update tables or weights."""
+        raw_class = classify_outcome(applied, outcome, status, steps)
+        actual = raw_class if raw_class in _CODEBOOK_SET else "other"
+        raw_term, abs_term, schema_term = _expert_terms(applied, library)
+        raw_head, raw_args = peel_spine(raw_term)
+        abs_head, abs_args = peel_spine(abs_term)
+        schema_head, schema_args = peel_spine(schema_term)
+        p_raw = _smoothed_prob(self.raw_table.get(f"{raw_head}:{len(raw_args)}", Counter()), actual)
+        p_abs = _smoothed_prob(self.table.get(f"{abs_head}:{len(abs_args)}", Counter()), actual)
+        p_schema = _smoothed_prob(
+            self.schema_table.get(f"{schema_head}:{len(schema_args)}", Counter()), actual
+        )
+        p_maj = _smoothed_prob(self.global_counts, actual)
+        if expert == "raw":
+            return p_raw
+        if expert in {"abs", "compressed", "exact"}:
+            return p_abs
+        if expert == "schema":
+            return p_schema
+        if expert == "majority":
+            return p_maj
+        return _mix_probs(
+            (self.mix_raw, p_raw),
+            (self.mix_abs, p_abs),
+            (self.mix_schema, p_schema),
+        )
+
+    def expert_bits(self, behaviors, library: Library | None, expert: str) -> float:
+        total = 0.0
+        for beh in behaviors:
+            p = self.expert_prob(beh.applied, beh.outcome, beh.status, beh.steps, library, expert)
+            total += -math.log2(max(p, 1e-12))
+        return total
+
     def to_obj(self) -> dict:
         return {
             "kind": "spine",
@@ -208,6 +259,7 @@ class Predictor:
             "head_log_loss_bits": self.head_log_loss_bits,
             "arity_log_loss_bits": self.arity_log_loss_bits,
             "raw_log_loss_bits": self.raw_log_loss_bits,
+            "abs_log_loss_bits": self.abs_log_loss_bits,
             "schema_log_loss_bits": self.schema_log_loss_bits,
             "nll_count": self.nll_count,
             "mix_raw": self.mix_raw,
@@ -233,6 +285,7 @@ class Predictor:
         pred.head_log_loss_bits = float(obj.get("head_log_loss_bits", 0.0))
         pred.arity_log_loss_bits = float(obj.get("arity_log_loss_bits", 0.0))
         pred.raw_log_loss_bits = float(obj.get("raw_log_loss_bits", 0.0))
+        pred.abs_log_loss_bits = float(obj.get("abs_log_loss_bits", 0.0))
         pred.schema_log_loss_bits = float(obj.get("schema_log_loss_bits", 0.0))
         pred.nll_count = int(obj.get("nll_count", 0))
         pred.mix_raw = float(obj.get("mix_raw", 1.0))

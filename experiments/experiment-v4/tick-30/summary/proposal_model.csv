@@ -1,0 +1,16 @@
+feature,value,n_trials,n_useful,p_useful,n
+,,1,1,,
+class,identity,1,1,0.5,0
+class,stuck,1,1,0.666667,1
+depth,1,1,1,0.666667,1
+gain,11+,1,1,0.666667,1
+gain,2-4,1,1,0.5,0
+gain,5-10,1,1,0.5,0
+kind,exact,1,1,0.666667,1
+kind,schema,1,1,0.5,0
+learned,0,1,1,0.666667,1
+occ,4-5,1,1,0.666667,1
+occ,6-8,1,1,0.5,0
+occ,9+,1,1,0.5,0
+size,5,1,1,0.666667,1
+size,7,1,1,0.5,0
