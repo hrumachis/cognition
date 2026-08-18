@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cognition.evolution import cognitive_step
 from cognition.fingerprint import fingerprint_json
 from cognition.state import CognitiveState
 from core.limits import Limits
 from storage.checkpoint import CheckpointStore
-from storage.sqlite_store import SqliteStateStore, migrate_json_to_sqlite
+from storage.sqlite_store import SqliteStateStore, _write_sidecar, migrate_json_to_sqlite
 
 
 class TestSqliteStore(unittest.TestCase):
@@ -82,3 +84,57 @@ class TestSqliteStore(unittest.TestCase):
             finally:
                 store.close()
         self.assertEqual(count + 1, after)
+
+    def test_persist_step_does_not_need_manifest(self) -> None:
+        state = self._run(8)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = SqliteStateStore(root)
+            try:
+                store.persist_step(state)
+                loaded = store.load()
+            finally:
+                store.close()
+            self.assertFalse((root / "manifest.json").exists())
+        self.assertEqual(fingerprint_json(loaded), fingerprint_json(state))
+
+    def test_save_writes_manifest(self) -> None:
+        state = self._run(8)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = SqliteStateStore(root)
+            try:
+                store.save(state)
+            finally:
+                store.close()
+            payload = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["tick"], state.tick)
+        self.assertEqual(payload["backend"], "sqlite")
+
+    def test_sidecar_overwrite_when_replace_denied(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            path.write_text("old", encoding="utf-8")
+
+            def deny(_src: object, _dst: object) -> None:
+                raise PermissionError(5, "Access is denied")
+
+            with patch("storage.sqlite_store.os.replace", deny):
+                _write_sidecar(path, '{"tick": 1}', retries=0, delay=0)
+            self.assertEqual(path.read_text(encoding="utf-8"), '{"tick": 1}')
+            self.assertFalse(path.with_name("manifest.json.tmp").exists())
+
+    def test_save_survives_locked_manifest(self) -> None:
+        state = self._run(6)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SqliteStateStore(Path(tmp))
+            try:
+                with patch(
+                    "storage.sqlite_store._write_sidecar",
+                    side_effect=PermissionError(5, "Access is denied"),
+                ):
+                    store.save(state)
+                loaded = store.load()
+            finally:
+                store.close()
+        self.assertEqual(fingerprint_json(loaded), fingerprint_json(state))

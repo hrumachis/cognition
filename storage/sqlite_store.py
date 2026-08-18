@@ -7,8 +7,10 @@ JSONL events remain a diagnostic audit log, not source of truth.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
+import time
 from pathlib import Path
 
 from cognition.behavior import Behavior
@@ -156,6 +158,7 @@ class SqliteStateStore:
 
     def save(self, state: CognitiveState, limits: Limits | None = None) -> None:
         self._write_all(state, limits)
+        self._write_manifest(state)
 
     def load(self) -> CognitiveState:
         meta = {k: v for k, v in self._conn.execute("SELECT key, value FROM meta")}
@@ -226,7 +229,6 @@ class SqliteStateStore:
                 "INSERT INTO rejected(hash) VALUES (?)",
                 [(h,) for h in sorted(state.archive.rejected_hashes)],
             )
-        self._write_manifest(state)
 
     def intern(self, term: Term | None) -> int | None:
         if term is None:
@@ -425,9 +427,13 @@ class SqliteStateStore:
             "database": "state.sqlite",
             "source_commit": _git_commit(),
         }
-        tmp = self.manifest_path.with_name(self.manifest_path.name + ".tmp")
-        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-        tmp.replace(self.manifest_path)
+        text = json.dumps(payload, indent=2, sort_keys=True)
+        try:
+            _write_sidecar(self.manifest_path, text)
+        except OSError:
+            # Sidecar only. SQLite already committed; a locked Windows dest
+            # must not abort a live run.
+            return
 
     def _load_terms(self) -> dict[int, Term]:
         rows = list(
@@ -604,6 +610,28 @@ class SqliteStateStore:
         if not row:
             raise ValueError(f"missing {table}")
         return str(row[0])
+
+
+def _write_sidecar(path: Path, text: str, *, retries: int = 4, delay: float = 0.05) -> None:
+    """Replace dest with text. Windows often denies os.replace while AV holds dest."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.replace(tmp, path)
+        return
+    except PermissionError:
+        pass
+    for _ in range(retries):
+        time.sleep(delay)
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            continue
+    try:
+        path.write_text(text, encoding="utf-8")
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def migrate_json_to_sqlite(directory: Path) -> CognitiveState:
