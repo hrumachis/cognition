@@ -84,6 +84,7 @@ def canonical_config(limits: Limits, seed: int) -> dict:
         "protocol": PROTOCOL_VERSION,
         "seed": int(seed),
         "size11_tick": SIZE11_TICK,
+        "official_training_max_size": 11,
         "holdout_size": HOLDOUT_SIZE,
         "holdout_n": HOLDOUT_N,
         "holdout_salt": HOLDOUT_SALT,

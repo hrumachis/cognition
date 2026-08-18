@@ -67,10 +67,8 @@ python main.py
 python main.py --verbose
 python main.py --reset
 python main.py --status
-python main.py --official --reset
-python main.py --official --ticks 3238
+python main.py --official --reset --ticks 3238
 python main.py --eval --eval-budget 80
-python main.py --confirm
 python main.py --official --confirm
 python main.py --ablate --freeze-tick 3238 --budget 80
 ```

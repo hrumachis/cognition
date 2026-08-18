@@ -1426,11 +1426,11 @@ INSERT INTO "meta" VALUES('tick','450');
 INSERT INTO "meta" VALUES('cognitive_version','2');
 INSERT INTO "meta" VALUES('seed','0');
 INSERT INTO "meta" VALUES('heldout','0');
-INSERT INTO "meta" VALUES('source_commit','e7a0a3a687ac06118802dfb07fbb7d3df2ce0b38');
+INSERT INTO "meta" VALUES('source_commit','df08587b4219713ec6db08086151be9fe1b0474d');
 INSERT INTO "meta" VALUES('protocol','experiment-v2');
 INSERT INTO "meta" VALUES('dirty','1');
-INSERT INTO "meta" VALUES('config_hash','8358a787287cd76ee5496280a4f35302b721e015b00e6783871d14df6cbd823b');
-INSERT INTO "meta" VALUES('limits','{"bind_cost": 2, "holdout_n": 512, "holdout_salt": "experiment-v2-size13-holdout-v1", "holdout_size": 13, "limits": {"checkpoint_every": 250, "max_abstractions_accepted_per_tick": 1, "max_archive_growth_per_cycle": 64, "max_candidates_per_tick": 1, "max_depth": 48, "max_generated_size": 13, "max_output_size": 128, "max_proposals_per_tick": 4, "max_reductions": 512, "max_term_size": 128, "predictor_memory": 4096, "probation_min_contexts": 2, "probation_min_helpful_programs": 2, "probation_tau": 2, "probation_window": 20, "propose_every": 10, "retire_every": 200, "status_every": 25}, "min_abstraction_size": 5, "min_dl_gain": 2, "min_occurrences": 4, "protocol": "experiment-v2", "seed": 0, "size11_tick": 3238}');
+INSERT INTO "meta" VALUES('config_hash','566656760f33274e76afa32d94f33fea730efb9de7562c577d553c2af02b0a51');
+INSERT INTO "meta" VALUES('limits','{"bind_cost": 2, "holdout_n": 512, "holdout_salt": "experiment-v2-size13-holdout-v1", "holdout_size": 13, "limits": {"checkpoint_every": 250, "max_abstractions_accepted_per_tick": 1, "max_archive_growth_per_cycle": 64, "max_candidates_per_tick": 1, "max_depth": 48, "max_generated_size": 13, "max_output_size": 128, "max_proposals_per_tick": 4, "max_reductions": 512, "max_term_size": 128, "predictor_memory": 4096, "probation_min_contexts": 2, "probation_min_helpful_programs": 2, "probation_tau": 2, "probation_window": 20, "propose_every": 10, "retire_every": 200, "status_every": 25}, "min_abstraction_size": 5, "min_dl_gain": 2, "min_occurrences": 4, "official_training_max_size": 11, "protocol": "experiment-v2", "seed": 0, "size11_tick": 3238}');
 CREATE TABLE predictor_blob (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     blob TEXT NOT NULL

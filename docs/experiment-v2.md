@@ -32,16 +32,24 @@ Same as v1. Do not retune.
 
 Promotion: `G_A > 2` and ≥ 2 distinct future source programs with `g_A(b) > 0`.
 
+## Official training (stop at size 11)
+
+```bash
+python main.py --official --reset --ticks 3238
+```
+
+G0 `max_generated_size` is **11**. The run stops at tick 3238 and does not emit size-13 terms. Snapshots are written at 500, 1000, 2000, and 3238. After the 3238 snapshot the process immediately runs `--confirm` on the untouched size-13 holdout.
+
+Longer development trajectories (e.g. tick 6810 / 7090) live under `experiments/experiment-v2-development/` and are **not** confirmation data.
+
 ## Training diagnostics (not confirmation)
 
-At ticks 500, 1000, 2000, 3238 save status, probation rates, compression and predictor curves.
+At ticks 500, 1000, 2000, 3238 the official runner also writes snapshots. Extra diagnostics:
 
 ```bash
 python main.py --eval --eval-budget 80
 python main.py --ablate --freeze-tick T --budget 80
 ```
-
-Label these **development / training trajectory**.
 
 ## Confirmatory holdout
 
@@ -80,14 +88,20 @@ Shuffled-name libraries are **not** an H1 null. They remain a G1/order diagnosti
 - `CL_frozen` — trained predictor, **no** count updates
 - `CL_prequential` — allowed to adapt on the holdout
 
-Frozen is the cleaner transfer score. Compare each to the majority-class baseline.
+Frozen is the cleaner transfer score. Also report **frozen raw SK** head/arity (no library compression) versus **frozen compressed**. If raw ≈ compressed, abstractions are not carrying the predictor.
+
+Offline leave-one-out on the same Y_13:
+
+`Δ_i = DL(Y_13 | L \ {A_i}) − DL(Y_13 | L)`
+
+written to `summary/leave_one_out.csv`. Does not change the learner.
 
 ## How to run the official experiment
 
 1. Clean commit of this protocol. Tag `experiment-v2-freeze`.
-2. `python main.py --official --reset` then train 0 → 3238 with no rule changes.
-3. Diagnostics at 500/1000/2000/3238 (`--eval`, `--ablate`).
-4. `python main.py --official --confirm` for H1/H3 on the size-13 sample.
+2. `python main.py --official --reset --ticks 3238`
+3. The runner snapshots 500/1000/2000/3238, then immediately confirms on the size-13 holdout.
+4. Optional H2: `python main.py --official --ablate --freeze-tick 3238 --budget 80` (does not emit further G0 training terms if you only ablate from the freeze).
 
 Zero promotions, a negative G1 result, and a failed H1 are all acceptable. Do not retune thresholds to rescue a hypothesis.
 

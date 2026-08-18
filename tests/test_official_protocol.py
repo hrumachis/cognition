@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.helpers import I_term, S, app
+
+from cognition.evaluate import leave_one_out_attribution
+from cognition.library import Abstraction, Library
+from core.limits import OFFICIAL_TRAINING_LIMITS
+from core.term import pretty
+from main import make_limits, run_session
+
+
+class TestOfficialProtocol(unittest.TestCase):
+    def test_official_limits_cap_g0_at_size_11(self) -> None:
+        self.assertEqual(make_limits(official=True).max_generated_size, 11)
+        self.assertEqual(OFFICIAL_TRAINING_LIMITS.max_generated_size, 11)
+        self.assertEqual(make_limits(official=False).max_generated_size, 13)
+
+    def test_official_session_uses_size_11_enumerator(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = run_session(
+                state_dir=Path(tmp) / "state",
+                ticks=6,
+                reset=True,
+                seed=0,
+                report=False,
+                official=True,
+                snapshot_root=Path(tmp),
+            )
+        self.assertEqual(state.tick, 6)
+        self.assertEqual(state.search.enumerator.max_size, 11)
+
+    def test_leave_one_out_credits_the_useful_macro(self) -> None:
+        lib = Library()
+        lib.install(
+            Abstraction(
+                id="A0001",
+                definition=I_term(),
+                parents=(),
+                discovery_tick=1,
+                discovery_context="t",
+                dl_gain=8.0,
+            )
+        )
+        outcomes = [I_term(), app(I_term(), S()), app(S(), I_term())]
+        rows = leave_one_out_attribution(outcomes, lib)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], "A0001")
+        self.assertGreater(rows[0]["delta"], 0)
+        self.assertEqual(pretty(lib.promoted_items()[0].definition), pretty(I_term()))

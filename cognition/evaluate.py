@@ -16,7 +16,7 @@ from cognition.protocol import HOLDOUT_N, PROTOCOL_VERSION, SIZE11_TICK
 from cognition.state import CognitiveState
 from core.limits import Limits
 from core.reducer import reduce_term
-from core.term import expand_references, term_size
+from core.term import expand_references, pretty as pretty_term, term_size
 from storage.objects import content_hash
 from storage.provenance import collect_provenance
 
@@ -66,9 +66,12 @@ class ConfirmReport:
     nontrivial: int
     frozen_bits: float
     frozen_majority_bits: float
+    frozen_raw_bits: float
+    frozen_raw_majority_bits: float
     prequential_bits: float
     prequential_majority_bits: float
     training_complete: bool
+    leave_one_out: list[dict] | None = None
 
 
 def evaluate_future(
@@ -154,6 +157,7 @@ def evaluate_holdout(
     limits = limits or Limits()
     provenance = collect_provenance(limits, seed)
     pred_frozen = copy.deepcopy(frozen.predictor)
+    pred_raw = copy.deepcopy(frozen.predictor)
     pred_preq = copy.deepcopy(frozen.predictor)
     lookup = frozen.library.lookup
     terms = select_holdout()
@@ -167,6 +171,7 @@ def evaluate_holdout(
                 tick=frozen.tick + 1 + i,
                 pred_frozen=pred_frozen,
                 pred_preq=pred_preq,
+                pred_raw=pred_raw,
                 library=frozen.library,
             )
         )
@@ -191,11 +196,42 @@ def evaluate_holdout(
         frozen_bits=pred_frozen.log_loss_bits - frozen.predictor.log_loss_bits,
         frozen_majority_bits=pred_frozen.baseline_log_loss_bits
         - frozen.predictor.baseline_log_loss_bits,
+        frozen_raw_bits=pred_raw.log_loss_bits - frozen.predictor.log_loss_bits,
+        frozen_raw_majority_bits=pred_raw.baseline_log_loss_bits
+        - frozen.predictor.baseline_log_loss_bits,
         prequential_bits=pred_preq.log_loss_bits - frozen.predictor.log_loss_bits,
         prequential_majority_bits=pred_preq.baseline_log_loss_bits
         - frozen.predictor.baseline_log_loss_bits,
         training_complete=frozen.tick >= SIZE11_TICK,
+        leave_one_out=leave_one_out_attribution(outcomes, frozen.library),
     )
+
+
+def leave_one_out_attribution(outcomes: list, library: Library) -> list[dict]:
+    """Δ_i = DL(Y|L\\{A_i}) − DL(Y|L). Offline; does not change L."""
+    if not outcomes:
+        return []
+    full = archive_dl(outcomes, library)
+    rows: list[dict] = []
+    promoted = library.promoted_items()
+    for item in promoted:
+        names = tuple(a.id for a in promoted if a.id != item.id)
+        trial = library.language_view(names)
+        without = archive_dl(outcomes, trial)
+        rows.append(
+            {
+                "id": item.id,
+                "definition": pretty_term(item.definition),
+                "definition_size": item.definition_size,
+                "dl_without": without,
+                "dl_with": full,
+                "delta": without - full,
+                "historical_dl_gain": item.dl_gain,
+                "natural_future_reuse": item.natural_future_reuse,
+            }
+        )
+    rows.sort(key=lambda r: (-int(r["delta"]), r["id"]))
+    return rows
 
 
 def _h1_dls(outcomes, frozen: CognitiveState, seed: int) -> dict[str, int]:
@@ -234,6 +270,7 @@ def _probe_once(
     pred_frozen: Predictor,
     pred_preq: Predictor,
     library,
+    pred_raw: Predictor | None = None,
 ) -> list:
     from cognition.behavior import Behavior
 
@@ -254,6 +291,12 @@ def _probe_once(
                 applied, result.term, result.status, result.steps, library,
                 predicted=pt, predicted_class=pc, update=True,
             )
+            if pred_raw is not None:
+                rt, rc = pred_raw.predict(applied, None)
+                pred_raw.observe(
+                    applied, result.term, result.status, result.steps, None,
+                    predicted=rt, predicted_class=rc, update=False,
+                )
             bclass = classify_outcome(applied, result.term, result.status, result.steps)
             beh = Behavior(
                 program=program,
@@ -300,21 +343,29 @@ def format_eval(report: EvalReport) -> str:
 
 def format_confirm(report: ConfirmReport) -> str:
     ready = "ready" if report.training_complete else f"incomplete (tick {report.freeze_tick} < {SIZE11_TICK})"
-    return "\n".join(
-        [
-            f"confirm protocol={report.protocol} commit={report.source_commit} "
-            f"dirty={report.dirty} config={report.config_hash[:12]} "
-            f"freeze={report.freeze_tick} holdout={report.holdout_n} "
-            f"promoted={report.promoted} training={ready}",
-            "H1 compression (size-13 holdout; shuffled is not a primary null)",
-            f"  DL(Y_13)           {report.dl_y}",
-            f"  DL(Y|L_real)       {report.dl_y_given_l}",
-            f"  DL(Y|empty)        {report.dl_y_given_empty}",
-            f"  DL(Y|random)       {report.dl_y_given_random}",
-            f"  DL(Y|rejected)     {report.dl_y_given_rejected}",
-            "H3 prediction",
-            f"  CL frozen          {report.frozen_bits:.2f}  (majority {report.frozen_majority_bits:.2f})",
-            f"  CL prequential     {report.prequential_bits:.2f}  (majority {report.prequential_majority_bits:.2f})",
-            f"computed={report.computed} nontrivial={report.nontrivial}",
-        ]
-    )
+    lines = [
+        f"confirm protocol={report.protocol} commit={report.source_commit} "
+        f"dirty={report.dirty} config={report.config_hash[:12]} "
+        f"freeze={report.freeze_tick} holdout={report.holdout_n} "
+        f"promoted={report.promoted} training={ready}",
+        "H1 compression (size-13 holdout; shuffled is not a primary null)",
+        f"  DL(Y_13)           {report.dl_y}",
+        f"  DL(Y|L_real)       {report.dl_y_given_l}",
+        f"  DL(Y|empty)        {report.dl_y_given_empty}",
+        f"  DL(Y|random)       {report.dl_y_given_random}",
+        f"  DL(Y|rejected)     {report.dl_y_given_rejected}",
+        "H3 prediction",
+        f"  CL frozen compressed {report.frozen_bits:.2f}  (majority {report.frozen_majority_bits:.2f})",
+        f"  CL frozen raw SK     {report.frozen_raw_bits:.2f}  (majority {report.frozen_raw_majority_bits:.2f})",
+        f"  CL prequential       {report.prequential_bits:.2f}  (majority {report.prequential_majority_bits:.2f})",
+        f"computed={report.computed} nontrivial={report.nontrivial}",
+    ]
+    loo = report.leave_one_out or []
+    if loo:
+        lines.append("H1 leave-one-out (Δ = DL(Y|L\\A) − DL(Y|L); larger means A carried more Y)")
+        for row in loo[:12]:
+            lines.append(
+                f"  {row['id']} Δ={row['delta']} hist={row['historical_dl_gain']} "
+                f"natural={row['natural_future_reuse']} {row['definition']}"
+            )
+    return "\n".join(lines)

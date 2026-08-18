@@ -21,10 +21,10 @@ from pathlib import Path
 from cognition.ablation import format_report, run_ablation
 from cognition.evaluate import evaluate_future, evaluate_holdout, format_confirm, format_eval
 from cognition.evolution import StepEvent, cognitive_step, library_status_payload
-from cognition.protocol import PROTOCOL_VERSION, SIZE11_TICK
+from cognition.protocol import EVAL_POINTS, PROTOCOL_VERSION, SIZE11_TICK
 from storage.provenance import collect_provenance, refuse_if_official
 from cognition.state import CognitiveState
-from core.limits import DEFAULT_LIMITS, Limits
+from core.limits import DEFAULT_LIMITS, OFFICIAL_TRAINING_LIMITS, Limits
 from storage.checkpoint import CheckpointStore
 from storage.events import EventLog
 from storage.snapshot import export_snapshot, snapshot_dir
@@ -63,7 +63,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def make_limits() -> Limits:
+def make_limits(*, official: bool = False) -> Limits:
+    if official:
+        return OFFICIAL_TRAINING_LIMITS
     return DEFAULT_LIMITS
 
 
@@ -330,9 +332,10 @@ def _write_exit_snapshot(
     limits: Limits,
     state_dir: Path,
     notes: str,
+    root: Path | None = None,
 ) -> Path | None:
     try:
-        dest = snapshot_dir(Path("."), PROTOCOL_VERSION, state.tick)
+        dest = snapshot_dir(root or Path("."), PROTOCOL_VERSION, state.tick)
         sqlite_path = state_dir / "state.sqlite"
         return export_snapshot(
             state,
@@ -344,6 +347,18 @@ def _write_exit_snapshot(
     except OSError as exc:
         print(f"snapshot failed: {exc}")
         return None
+
+
+def _write_confirm_files(dest: Path, report) -> None:
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    summary = dest / "summary"
+    summary.mkdir(parents=True, exist_ok=True)
+    (dest / "confirm.txt").write_text(format_confirm(report) + "\n", encoding="utf-8")
+    from storage.snapshot import _write_csv
+
+    if getattr(report, "leave_one_out", None):
+        _write_csv(summary / "leave_one_out.csv", list(report.leave_one_out))
 
 
 def persist_events(log: EventLog, events: list[StepEvent], tick: int) -> None:
@@ -360,12 +375,16 @@ def run_session(
     seed: int = 0,
     report: bool = True,
     mode: str = "g0",
+    official: bool = False,
+    snapshot_root: Path | None = None,
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
 
-    limits = make_limits()
+    limits = make_limits(official=official)
+    if official and ticks == 0:
+        ticks = SIZE11_TICK
     store, state = load_or_init(state_dir, seed)
     log = EventLog(state_dir / "events.jsonl")
     state.search.enumerator.max_size = limits.max_generated_size
@@ -375,6 +394,8 @@ def run_session(
     if report:
         if state.tick == 0:
             print("cognition v0 — SK substrate, G0/G1 compete, behavioral probes")
+            if official:
+                print(f"official training: stop at tick {SIZE11_TICK}, G0 max size {limits.max_generated_size}")
             print("ctrl+c checkpoints and exits")
             print()
         else:
@@ -382,8 +403,16 @@ def run_session(
             print()
 
     ran = 0
+    interrupted = False
+    started_tick = state.tick
+    reached_horizon = official and state.tick >= SIZE11_TICK
     try:
         while True:
+            if official and state.tick >= SIZE11_TICK:
+                reached_horizon = True
+                if report:
+                    print(f"[tick {_fmt_tick(state.tick)}] official size-11 horizon — stopping")
+                break
             if ticks > 0 and ran >= ticks:
                 break
             result = cognitive_step(state, limits)
@@ -393,9 +422,23 @@ def run_session(
                 render_events(result.events, result.display, verbose, state)
                 sys.stdout.flush()
             ran += 1
+            if state.tick in EVAL_POINTS:
+                note = (
+                    "size-11 training completion"
+                    if state.tick == SIZE11_TICK
+                    else "training diagnostic"
+                )
+                snap = _write_exit_snapshot(state, limits, state_dir, notes=note, root=snapshot_root)
+                if report and snap is not None:
+                    print(f"snapshot: {snap}")
+            if official and state.tick >= SIZE11_TICK:
+                reached_horizon = True
+                break
             if result.display.get("exhausted") and state.search.exhausted(state.library):
                 if report:
                     print(f"[tick {_fmt_tick(state.tick)}] both generators exhausted — stopping")
+                if official:
+                    reached_horizon = True
                 break
             if state.tick % 500 == 0 and report:
                 payload = library_status_payload(state)
@@ -407,6 +450,7 @@ def run_session(
                 print(f"diagnostic two-part: {payload['encoded_size']} / {payload['archive_raw_size']}")
                 print()
     except KeyboardInterrupt:
+        interrupted = True
         if report:
             print("\ninterrupted — writing checkpoint")
     finally:
@@ -415,12 +459,28 @@ def run_session(
         log.flush()
         log.close()
         store.close()
-        snap = _write_exit_snapshot(state, limits, state_dir, notes="session exit")
+        snap = _write_exit_snapshot(
+            state,
+            limits,
+            state_dir,
+            notes="session exit" if not reached_horizon else "size-11 training completion",
+            root=snapshot_root,
+        )
         if report:
             print()
             print_status(state)
             if snap is not None:
                 print(f"snapshot: {snap}")
+        finished_now = official and reached_horizon and started_tick < SIZE11_TICK
+        if finished_now and not interrupted:
+            if report:
+                print()
+                print("official horizon reached — running untouched size-13 confirmation")
+            conf = evaluate_holdout(state, limits=DEFAULT_LIMITS, seed=seed)
+            if report:
+                print(format_confirm(conf))
+            if snap is not None:
+                _write_confirm_files(snap, conf)
     return state
 
 
@@ -432,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     state_dir: Path = args.state_dir
     if args.official:
-        reason = refuse_if_official(True, collect_provenance(make_limits(), args.seed))
+        reason = refuse_if_official(True, collect_provenance(make_limits(official=True), args.seed))
         if reason:
             print(reason)
             return 2
@@ -508,6 +568,8 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         report=True,
         mode=args.mode,
+        official=args.official,
+        snapshot_root=args.snapshot_root,
     )
     return 0
 

@@ -1,0 +1,2 @@
+attempts,exact_correct,class_correct,unknown,nll_count,coverage,log_loss_bits,majority_bits,head_bits,arity_bits,bits_per_obs,majority_bits_per_obs,bits_ratio
+108,68,97,7,115,0.9391304347826087,260.59834067854007,265.5908543515731,264.4741862824563,260.8539024215904,2.2660725276394786,2.309485690013679,1.019157887421822

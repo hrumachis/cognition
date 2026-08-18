@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +31,8 @@ class Limits:
 
 
 DEFAULT_LIMITS = Limits()
+# Official size-11 training must not emit size-13 terms.
+OFFICIAL_TRAINING_LIMITS = replace(DEFAULT_LIMITS, max_generated_size=11)
 
 
 # Description-length accounting (host measurement, not a "goodness" concept).
