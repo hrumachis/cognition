@@ -116,8 +116,9 @@ def propose(
 
     scored: list[Proposal] = []
     old_dl = total_dl(archive_terms, library)
-    for cand in ranked[:max_proposals]:
-        gain = exact_gain(cand.term, library, archive_terms, old_dl)
+    top = ranked[:max_proposals]
+    gains = _score_gains(top, library, archive_terms, old_dl)
+    for cand, gain in zip(top, gains):
         scored.append(
             Proposal(
                 term=cand.term,
@@ -129,6 +130,32 @@ def propose(
         )
     scored.sort(key=lambda p: (p.exact_gain or 0.0, p.estimated_gain), reverse=True)
     return scored
+
+
+# Spawn cost on Windows only pays off once the archive is large enough
+# that four exact_gain walks dominate pickling.
+_PARALLEL_GAIN_MIN_TERMS = 400
+
+
+def _score_gains(
+    cands: list[Proposal],
+    library: Library,
+    archive_terms: list[Term],
+    old_dl: int,
+) -> list[int]:
+    if len(cands) <= 1 or len(archive_terms) < _PARALLEL_GAIN_MIN_TERMS:
+        return [exact_gain(c.term, library, archive_terms, old_dl) for c in cands]
+    from cognition.parallel import map_ordered, worker_count
+
+    if worker_count(len(cands)) <= 1:
+        return [exact_gain(c.term, library, archive_terms, old_dl) for c in cands]
+    jobs = [(c.term, library, archive_terms, old_dl) for c in cands]
+    return map_ordered(_exact_gain_job, jobs, workers=len(jobs))
+
+
+def _exact_gain_job(job: tuple) -> int:
+    definition, library, archive_terms, old_dl = job
+    return exact_gain(definition, library, archive_terms, old_dl)
 
 
 def _contains(haystack: Term, needle: Term) -> bool:

@@ -211,12 +211,26 @@ def run_arm(
     )
 
 
+def _arm_job(job: dict) -> tuple[str, ArmResult]:
+    """Module-level worker so Windows spawn can pickle it."""
+    result = run_arm(
+        job["frozen"],
+        job["mode"],
+        job["budget"],
+        job["limits"],
+        library_override=job.get("override"),
+        label=job["label"],
+    )
+    return job["key"], result
+
+
 def run_ablation(
     freeze_tick: int,
     budget: int,
     limits: Limits | None = None,
     seed: int = 0,
     frozen: CognitiveState | None = None,
+    parallel: bool | None = None,
 ) -> AblationReport:
     limits = limits or Limits()
     if frozen is None:
@@ -225,34 +239,50 @@ def run_ablation(
         # Callers may have used compete. The clean experiment is G0-trained.
         frozen.search.mode = "g0"
 
-    arms = {
-        "g0": run_arm(frozen, "g0", budget, limits, label="G0"),
-        "g1": run_arm(frozen, "g1", budget, limits, label="G1(real)"),
-        "g1_random": run_arm(
-            frozen,
-            "g1",
-            budget,
-            limits,
-            library_override=library_random_matched(frozen.library, seed + 1),
-            label="G1(random)",
-        ),
-        "g1_shuffled": run_arm(
-            frozen,
-            "g1",
-            budget,
-            limits,
-            library_override=library_shuffled(frozen.library, seed + 2),
-            label="G1(shuffled)",
-        ),
-        "g1_empty": run_arm(
-            frozen,
-            "g1",
-            budget,
-            limits,
-            library_override=Library(),
-            label="G1(empty)",
-        ),
-    }
+    jobs = [
+        {"key": "g0", "frozen": frozen, "mode": "g0", "budget": budget, "limits": limits, "override": None, "label": "G0"},
+        {"key": "g1", "frozen": frozen, "mode": "g1", "budget": budget, "limits": limits, "override": None, "label": "G1(real)"},
+        {
+            "key": "g1_random",
+            "frozen": frozen,
+            "mode": "g1",
+            "budget": budget,
+            "limits": limits,
+            "override": library_random_matched(frozen.library, seed + 1),
+            "label": "G1(random)",
+        },
+        {
+            "key": "g1_shuffled",
+            "frozen": frozen,
+            "mode": "g1",
+            "budget": budget,
+            "limits": limits,
+            "override": library_shuffled(frozen.library, seed + 2),
+            "label": "G1(shuffled)",
+        },
+        {
+            "key": "g1_empty",
+            "frozen": frozen,
+            "mode": "g1",
+            "budget": budget,
+            "limits": limits,
+            "override": Library(),
+            "label": "G1(empty)",
+        },
+    ]
+
+    from cognition.parallel import map_ordered, serial_forced, worker_count
+
+    if parallel is None:
+        # Spawn cost is amortized only when each arm does real work.
+        parallel = budget >= 40 and worker_count(len(jobs)) > 1 and not serial_forced()
+
+    if parallel:
+        scored = map_ordered(_arm_job, jobs, workers=len(jobs))
+    else:
+        scored = [_arm_job(job) for job in jobs]
+
+    arms = {key: result for key, result in scored}
     return AblationReport(
         freeze_tick=frozen.tick,
         budget=budget,

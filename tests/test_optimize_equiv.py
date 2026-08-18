@@ -65,6 +65,20 @@ class TestOptimizeEquivalence(unittest.TestCase):
             rebuilt.add(pretty_key(beh.applied))
         self.assertEqual(state.archive.seen_keys(), rebuilt)
 
+    def test_parallel_exact_gain_job_matches_direct(self) -> None:
+        from cognition.abstraction import _exact_gain_job, exact_gain
+
+        state = CognitiveState(seed=0)
+        for _ in range(25):
+            cognitive_step(state, Limits(max_generated_size=7, retire_every=10_000))
+        terms = state.archive.experience_terms()
+        if not terms:
+            self.skipTest("no experience")
+        chunk = I_term()
+        old = exact_gain(chunk, state.library, terms)
+        via_job = _exact_gain_job((chunk, state.library, terms, None))
+        self.assertEqual(old, via_job)
+
     def test_compress_cache_matches_fresh_library(self) -> None:
         lib = Library()
         term = app(I_term(), S())
