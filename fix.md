@@ -1,604 +1,269 @@
-1. Forced future reuse: confirmed, and worse than it first appears
+The G1 result is genuinely negative
 
-G1 explicitly generates:
+I agree with Codex here.
 
-A
-A S
-A K
-A S K
-A K S
-A S K S
-S A
-K A
-A B
-...
+Using the numbers you gave:
 
-for every learned macro.
-
-Then every computed behavior is compressed against the learned library, and any macro appearing in the compressed representation increments future_reuse.
-
-So yes:
-
-A
-i
-	​
-
- is learned
-
-then the host explicitly generates things involving A
-i
-	​
-
-,
-
-then the system observes that A
-i
-	​
-
- appears in those things,
-
-then calls that subsequent utility.
-
-That is circular.
-
-There is another inflation effect: reuse is counted per observed behavior/probe, not necessarily once per independent candidate or tick. One G1 candidate may produce several contexts, and the same macro can accumulate multiple reuse counts from that one generated program.
-
-So:
-
-39 macros showed later reuse
-
-is currently not a strong result.
-
-It should become something like:
-
-g1_reuse — use induced by the macro-based generator;
-natural_future_reuse — macro compresses an untouched future G0 computation;
-heldout_reuse — macro helps on a stream completely excluded from learning.
-
-Only the last two should qualify a macro for DISCOVERY.
-
-2. I found a bigger ablation contamination issue
-
-This is not explicitly called out in the Codex report.
-
-Search defaults to:
-
-mode="compete"
-
-and in compete mode G0 and G1 alternate once macros exist.
-
-But the ablation warmup does this:
-
-state = CognitiveState(seed=seed)
-for _ in range(ticks):
-    cognitive_step(state, limits)
-
-without setting:
-
-state.search.mode = "g0"
-
-Therefore the warmup itself becomes a G0+G1 mixed run after the first macro appears.
-
-That means at freeze time T:
-
-L
-T
-	​
-
-
-was not learned from a neutral G0 baseline.
-
-It was already shaped by G1's handcrafted macro-instantiation grammar.
-
-Then you compare:
-
-G
-0
-	​
-
-(L
-T
-	​
-
-)vsG
-1
-	​
-
-(L
-T
-	​
-
-).
-
-This introduces circularity.
-
-For the clean first experiment, I would require:
-
-training phase: G0 only
-	​
-
-
-then freeze L
-T
-	​
-
-, then create independent future branches:
-
-G0
-	​
-
-G1(L
-T
-	​
-
-)
-	​
-
-
-with no further macro learning.
-
-That would genuinely ask:
-
-Given exactly the same past experience, do learned abstractions help future exploration?
-
-That experiment would be much stronger.
-
-3. Predictor leakage: confirmed
-
-The sequence in cognitive_step() is currently:
-
-behaviors = observe_program(...)
-primary = max(behaviors, key=...)
-pred_term, pred_class = predictor.predict(primary.applied, ...)
-
-But observe_program() has already reduced those probes before returning them.
-
-Then primary is chosen using:
-
-b.steps
-b.computed
-len(b.args)
-
-which depend on executing the probes.
-
-So the experiment effectively does:
-
-execute probes→choose which probe to predict→predict it.
-
-That is not a valid prospective prediction experiment.
-
-The structural predictor itself is actually a reasonable little baseline. Its table learns:
-
-(head,arity)→majority behavior class,
-
-and there is even a test showing it generalizes the K behavior to an unseen expression.
-
-The problem is the evaluation protocol, not primarily the predictor.
-
-Fix
-
-For every predeclared probe:
-
-x
-1
-	​
-
-,x
-2
-	​
-
-,…,x
-k
-	​
-
-
-do:
-
-y
-^
-	​
-
-i
-	​
-
-=P(x
-i
-	​
-
-∣past)
-
-before evaluating x
-i
-	​
-
-, then execute it and update the predictor.
-
-That's standard prequential evaluation:
-
-predict → execute → score → learn
-
-never:
-
-execute → choose → predict
-
-After that, the 89.7% coarse accuracy will actually mean something.
-
-4. Duplicate behavior contamination: fully confirmed
-
-This is a direct code bug.
-
-Current code:
-
-def add_behavior(self, behavior):
-    h = content_hash(behavior.applied)
-    self.behaviors.append(behavior)
-
-
-    if h in self.behavior_hashes:
-        return False
-
-The append happens before the duplicate check.
-
-And experience_terms() subsequently iterates over all entries in self.behaviors.
-
-Thus repeated aliases/replays:
-
-A
-i
-	​
-
-x
-
-and an equivalent expanded SK expression can repeatedly increase the MDL corpus weight even if they represent the same computation.
-
-This absolutely should be fixed before restarting.
-
-Either:
-
-if h in self.behavior_hashes:
-    return False
-self.behaviors.append(behavior)
-
-or explicitly maintain a frequency field if repetitions are intentionally part of the stochastic data-generating process.
-
-For this deterministic experiment, I would deduplicate.
-
-5. Current compression score is still not the metric we ultimately want
-
-The v0 issue was partially fixed.
-
-The archive now explicitly says description length uses behavior computations/outcomes, not unused raw candidate syntax. That's better.
-
-But experience_terms() still puts both:
-
-applied candidate
-
-and
-
-outcome
-
-into the corpus.
-
-The input is generated by a known generator.
-
-So the stronger research quantity is not
-
-DL(X,Y∣L).
-
-It is something closer to
-
-DL(Y∣X,C,L)
-	​
-
-
-where:
-
-X = generated program;
-C = fixed test context;
-Y = observed result/trace;
-L = learned cognitive state.
-
-That's asking whether cognition helps explain/predict what computations do, rather than rediscovering compression in the syntax of computations the host intentionally generated.
-
-I would keep the current compression statistic as a diagnostic, but stop treating 2.17x as a primary cognition metric.
-
-6. The ablation accounting has multiple real bugs
-
-Codex is right.
-
-The code computes:
-
-novel_applied = ...
-novel_nf = ...
-novel_behaviors = len(novel_applied | novel_nf)
-
-Those sets contain hashes of conceptually different things:
-
-inputsandoutputs.
-
-They should not be unioned into one unlabeled count.
-
-Report separately:
-
-novel applied computations
-novel normal forms
-novel input→output pairs
-novel behavioral classes
-
-There is an even clearer bug in:
-
-proposals_evaluated=count_proposals(state, limits)
-
-because proposals are disabled during the arm via:
-
-propose_every=10**9
-
-and count_proposals() merely asks how many proposals exist at the end.
-
-So that metric is mislabeled.
-
-It should instead be:
-
-state.stats.proposals_evaluated - proposals_before
-
-if proposals are actually enabled, or simply 0 if you're deliberately freezing learning.
-
-7. The current G0/G1 result is genuinely negative — but only for this G1
-
-Your result:
-
-G
-0
-	​
-
-:
-288
+124
 120
 	​
 
-=0.417
+≈0.968
 
-versus
+novel nontrivial computations per reduction step for G0,
 
-G
-1
+versus:
+
+184
+37
 	​
 
-:
-143
-47
-	​
+≈0.201
 
-=0.329.
+for real-macro G1.
 
-So on this chosen measure, G1 is about 21% worse per reduction step.
+That's not a marginal loss.
 
-That is a legitimate negative result.
+Under that metric this particular G1 policy is roughly 4.8× less efficient than simply continuing G0.
 
-But I would phrase it carefully:
+And:
 
-This handcrafted G1 search grammar does not outperform continuing G0 exploration.
+G1 real = 37
+G1 random = 31
+G1 shuffled = 42
 
-I would not conclude:
+does not show any advantage for the learned definitions.
 
-learned abstractions do not help search.
+The source now explicitly warns against overinterpreting this: the report says a G1 loss means this handcrafted G1 schedule lost, not that abstractions can never help.
 
-Those are very different statements.
+That framing is exactly right.
 
-G1 is strongly host-designed. Its schedule explicitly dictates how macros get combined.
+I would weaken Codex's phrase “the conclusion is now quite strong” slightly:
 
-And the present ablation test only checks equal ticks/candidate opportunity, not equal actual computation cost, search cost, archive processing cost, or wall-clock budget.
+It is strong evidence within this particular deterministic benchmark that the current handcrafted G1 policy provides no search advantage.
 
-The controls Codex proposed are exactly what I would want:
+It is not yet strong evidence about learned abstractions in general.
 
-G1(real macros)
+That's still an excellent negative result.
 
-versus
+I found two ablation details I'd still improve
+The compression control uses the real library for every arm
 
-G1(random matched chunks)
+For G1-random and G1-shuffled, the arm searches using its control library, but this line evaluates outcomes using:
 
-versus
+dl_y_l = archive_dl(outcomes, frozen.library)
 
-G1(shuffled definitions)
-
-versus
-
-G1(∅).
-
-That determines whether the learned content matters, rather than just the G1 grammar.
-
-8. For held-out compression, I would change one detail beyond Codex
-
-Current ablation does:
-
-encoded = total_dl(new_experience, frozen.library)
-
-total_dl includes the cost of writing the library itself.
-
-But if L
+i.e. the real learned library L
 T
 	​
 
- has already been learned and frozen, the clean future-transfer question is:
+ for every arm.
 
-DL(D
-future
+That is not necessarily wrong. It answers:
+
+“How compressible are the outcomes produced by each search arm according to the same learned representation?”
+
+That's a perfectly defensible common evaluator.
+
+But I would report two quantities:
+
+DL(Y
+arm
 	​
 
 ∣L
-T
-	​
-
-)
-	​
-
-
-not
-
-DL(L
-T
-	​
-
-)+DL(D
-future
-	​
-
-∣L
-T
-	​
-
-).
-
-The library cost was already incurred during training.
-
-For the future test set, I would report both:
-
-DL(D
-future
+real
 	​
 
 )
 
 and
 
-DL(D
-future
+DL(Y
+arm
 	​
 
 ∣L
-T
+arm
 	​
 
 ).
 
-Then maybe separately report the fully amortized two-part MDL over train+test.
+The first tests whether an arm explores regions understood by the real learned language.
 
-That gives a much cleaner measure of transfer.
+The second tests whether each library explains the outcomes generated using itself.
 
-9. Quotation: Codex is correct
+Right now the table does not make that distinction explicit.
 
-Quote and encode_ast() exist.
+Shuffled libraries need care once dependencies deepen
 
-The reducer explicitly refuses to reduce beneath a quote.
+library_shuffled() swaps definitions between macro names and recomputes parent references.
 
-The AST tags:
+Once macros have deeper dependencies, arbitrary shuffling can potentially create strange dependency graphs, including cycles or invalid semantic relationships.
 
-QS
-QK
-QA
-QR
-QQ
+At depth 2 this is not yet a huge concern, but as hierarchy grows I'd build shuffled controls in a dependency-safe way—for example shuffle only within equal dependency-depth strata or fully expand definitions to primitive SK before shuffling.
 
-are opaque stuck atoms.
+The biggest remaining scientific problem is selection
 
-There is no learned/program-visible:
+Codex is completely right here.
 
-case analysis;
-AST destructor;
-head;
-left;
-right;
-pattern match;
-evaluator for encoded AST;
-operational unquote.
+The committed checkpoint has:
 
-So a program can carry an AST around and perhaps duplicate/drop the whole object, but cannot meaningfully inspect:
+proposals evaluated: 370
+accepted macros:      97
+rejected:              0
+retired:               0
+rollbacks:             0
 
-Apply(f,x)
+And look at the acceptance schedule:
 
-as syntax and transform its components.
+...
+900
+910
+920
+930
+940
+950
+960
+970
+980
+990
+1000
+1010
+1020
+1030
+1040
+1050
 
-Thus:
+It's essentially accepting one macro every proposal opportunity whenever compressible structure exists.
 
-quotation substrate
-
-=metaprogramming yet.
+That means current macro formation is still primarily:
 
-Still, adding the representation first was a sensible architectural step.
+historical compression⇒accept.
 
-10. Exhaustion bug: confirmed
+There is very little Darwinian pressure after that.
 
-Search has:
+I would make the next generation probationary
 
-def exhausted(self):
-    return self.g0.exhausted() and self.g1.exhausted()
+Instead of:
 
-But run_session() never checks it to break. It just loops forever.
+proposal→active macro,
 
-So both generators eventually exhausting will indeed lead to endless empty ticks.
+use:
 
-There's also a smaller asymmetry:
+proposal→probationary macro→future test→{
+promote
+retire
+	​
 
-if G1 is preferred but exhausted, it falls back to G0;
-if G0 is preferred but exhausted, it doesn't fall back to G1.
 
-So near G0 exhaustion, compete mode can generate empty ticks even while G1 still has work.
+For example, after discovering A
+i
+	​
 
-Both are easy fixes.
+, freeze its definition and evaluate the next W untouched G0 behaviors.
 
-11. I think the performance problem is more structural than Codex states
+Promote only if something like:
 
-This deserves attention before long runs.
+ΔDL
+future
+	​
 
-Every cognitive tick currently recomputes things like:
+(A
+i
+	​
 
-computed_behaviors = sum(... for b in all_behaviors)
-unique_results = len({... for b in all_behaviors})
+)−DL(A
+i
+	​
 
-over the whole behavior history.
+)>τ
 
-Proposal cycles reconstruct the full experience_terms() corpus and repeatedly recompress it.
+and preferably require reuse in more than one structurally different context.
 
-More importantly, every promoted version stores another complete copy of the library:
+That would finally give meaning to:
 
-state.library_snapshots[state.version] = state.library.copy()
+accepted
+rejected
+retired
 
-and checkpointing serializes every one of those full library snapshots.
+rather than almost everything progressing monotonically into the library.
 
-If there are M successive macros, this tends toward:
+I would also change the meaning of DISCOVERY
 
-1+2+⋯+M=O(M
-2
-)
+The current definition is now honest in one sense:
 
-stored abstraction records.
+first post-acceptance natural/held-out reuse.
 
-At 71 macros that's already thousands of duplicated macro records.
+But I still think the word is a little too strong.
 
-That likely explains part of the rapid checkpoint growth.
+G0 generates highly structured neighboring SK expressions. A macro extracted from one portion of that stream recurring later is evidence of transferable compression, but not necessarily of new computation or conceptual structure.
 
-For v0.2 I'd use:
+I would use:
 
-current library;
-event/delta history;
-perhaps occasional full snapshots;
-one previous rollback snapshot;
+MACRO_ACCEPTED
+TRANSFER
+DISCOVERY
 
-instead of a complete library copy for every cognitive version.
+with increasingly strict meanings:
 
-12. There's also a terminal-reporting bug
+MACRO_ACCEPTED
+    historical MDL benefit
 
-This one Codex didn't mention.
 
-The code finds reuse over all behaviors:
+TRANSFER
+    naturally reused on later untouched G0 data
 
-for beh in behaviors:
-    ...
-    hits, first = transfer_hits(...)
 
-but when it emits DISCOVERY, it always reports:
+DISCOVERY
+    survives held-out evaluation and produces measurable
+    predictive/computational/search advantage
 
-context = primary.args
-outcome = primary.outcome
+That gives the project a very useful epistemic hierarchy.
 
-The actual first transfer may have happened in a different behavior/probe.
+Quotation is still infrastructure, not cognition
 
-So you can currently see:
+Confirmed.
 
-DISCOVERY Axxxx
-context: ...
-outcome: ...
+U, QH, QT, and QC have operational reducer rules. Quoted ASTs can now, at the substrate level, be unquoted/decomposed/classified.
 
-where the displayed context is not actually the context responsible for the first reuse.
+But G1 generates things such as:
 
-The event should preserve (macro, behavior) when the first transfer is detected.
+[definition]
+encode_ast(definition)
+
+and does not generate the operational quote primitives themselves.
+
+G0 remains SK-only.
+
+So those capabilities are currently:
+
+reachable by host code
+
+but not:
+
+reachable by ordinary cognitive discovery.
+
+That's fine for this phase. I would not add them during the current baseline run. Doing so would change the experiment midstream.
+
+One thing I would fix immediately without resetting the run
+
+The Windows Unicode issue is confirmed:
+
+"novel input→output"
+
+is still present in ablation.py.
+
+Change it to:
+
+novel input->output
+
+That is presentation-only and does not alter the experiment.
+
+And if you intentionally want state in Git, keep it tracked, but commit state only at coherent checkpoint boundaries. The current latest commit is even titled “Refactor code structure…” while changing only the three state files, which will make experimental provenance confusing later.
+
+I would name those commits something like:
+
+experiment: snapshot G0 baseline at tick 1100
+
+That will matter a lot when you're comparing experiments months later.

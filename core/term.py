@@ -12,6 +12,7 @@ operators as cognitive primitives.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, Iterator, Union
 
 
@@ -66,6 +67,7 @@ def is_primitive(term: Term, name: str) -> bool:
     return isinstance(term, Atom) and term.name == name
 
 
+@lru_cache(maxsize=65536)
 def term_size(term: Term) -> int:
     """Node count. Atom/Reference = 1; Quote = 1 + |body|; Apply = 1 + |func| + |arg|."""
     if isinstance(term, Apply):
@@ -75,6 +77,7 @@ def term_size(term: Term) -> int:
     return 1
 
 
+@lru_cache(maxsize=65536)
 def term_depth(term: Term) -> int:
     if isinstance(term, Apply):
         return 1 + max(term_depth(term.func), term_depth(term.arg))

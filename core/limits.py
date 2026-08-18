@@ -16,11 +16,15 @@ class Limits:
     max_output_size: int = 128
     max_proposals_per_tick: int = 4
     max_abstractions_accepted_per_tick: int = 1
-    checkpoint_every: int = 50
+    checkpoint_every: int = 250
     retire_every: int = 200
     status_every: int = 25
     propose_every: int = 10
     predictor_memory: int = 4096
+    # Future-test window for probationary macros (G0 computed behaviors).
+    probation_window: int = 20
+    probation_min_contexts: int = 2
+    probation_tau: int = 2
 
 
 DEFAULT_LIMITS = Limits()

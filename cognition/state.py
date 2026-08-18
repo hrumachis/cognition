@@ -152,17 +152,15 @@ class Archive:
         self.subterm_terms: dict[str, Term] = {}
         self.raw_size: int = 0
         self.rejected_hashes: set[str] = set()
+        self._seen_keys: set[str] = set()
+        self.experience: list[Term] = []
+        self._raw_inv: dict[str, set[int]] = {}
 
     def __len__(self) -> int:
         return len(self.entries)
 
     def seen_keys(self) -> set[str]:
-        from core.generator import pretty_key
-
-        keys = {pretty_key(e.term) for e in self.entries.values()}
-        for beh in self.behaviors:
-            keys.add(pretty_key(beh.applied))
-        return keys
+        return self._seen_keys
 
     def terms(self) -> list[Term]:
         out: list[Term] = []
@@ -214,6 +212,9 @@ class Archive:
             generator=generator,
         )
         self.raw_size += term_size(term)
+        from core.generator import pretty_key
+
+        self._seen_keys.add(pretty_key(term))
         return True
 
     def add_behavior(self, behavior: Behavior, lookup=None) -> bool:
@@ -228,12 +229,33 @@ class Archive:
             return False
         self.behaviors.append(behavior)
         self.behavior_hashes.add(h)
+        from core.generator import pretty_key
+
+        self._seen_keys.add(pretty_key(behavior.applied))
         if behavior.steps > 0:
             self.result_hashes.add(content_hash(behavior.outcome))
             self._count_subterms(behavior.applied, max_new=64)
+            self._index_experience(behavior.applied)
             if behavior.outcome != behavior.applied:
                 self._count_subterms(behavior.outcome, max_new=64)
+                self._index_experience(behavior.outcome)
         return True
+
+    def _index_experience(self, term: Term) -> None:
+        idx = len(self.experience)
+        self.experience.append(term)
+        for sub in subterms(term):
+            h = content_hash(sub)
+            bucket = self._raw_inv.get(h)
+            if bucket is None:
+                bucket = set()
+                self._raw_inv[h] = bucket
+            bucket.add(idx)
+
+    def terms_containing(self, definition: Term) -> list[Term]:
+        """Experience terms that contain definition as a raw subterm."""
+        ids = self._raw_inv.get(content_hash(definition), ())
+        return [self.experience[i] for i in ids]
 
     def _count_subterms(self, term: Term, max_new: int) -> None:
         added = 0
@@ -261,11 +283,14 @@ class Archive:
 
     @classmethod
     def from_obj(cls, obj: dict) -> "Archive":
+        from core.generator import pretty_key
+
         archive = cls()
         for raw in obj.get("entries", []):
             entry = ArchiveEntry.from_obj(raw)
             archive.entries[entry.term_hash] = entry
             archive.raw_size += term_size(entry.term) * entry.frequency
+            archive._seen_keys.add(pretty_key(entry.term))
         for raw in obj.get("behaviors", []):
             archive.add_behavior(Behavior.from_obj(raw))
         archive.rejected_hashes = set(obj.get("rejected_hashes", []))

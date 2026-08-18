@@ -88,7 +88,7 @@ def print_status(state: CognitiveState) -> None:
         print(f"last discovery: {stats.last_discovery} at tick {stats.last_discovery_tick}")
     for item in state.library.active_items():
         print(
-            f"  {item.id} := {item.definition_size} nodes "
+            f"  {item.id} [{item.status}] := {item.definition_size} nodes "
             f"gain={item.dl_gain:.1f} hist={item.discovery_occurrences} "
             f"g1={item.g1_reuse} natural={item.natural_future_reuse} "
             f"heldout={item.heldout_reuse} class={item.behavior_class} "
@@ -114,11 +114,13 @@ def render_events(
             print(f"[tick {_fmt_tick(tick)}] generator exhausted ({display.get('generator')})")
         return
 
-    highlighted = kinds & {"MACRO_ACCEPTED", "DISCOVERY", "LIBRARY", "META", "RETIRE", "PROMOTE"}
+    highlighted = kinds & {"MACRO_ACCEPTED", "TRANSFER", "DISCOVERY", "LIBRARY", "META", "RETIRE", "PROMOTE"}
     early = tick <= 3
     if verbose or early or highlighted:
         if "MACRO_ACCEPTED" in kinds:
             _print_macro(events, tick)
+        if "TRANSFER" in kinds:
+            _print_transfer(events, tick)
         if "DISCOVERY" in kinds:
             _print_discovery(events, tick)
         if "META" in kinds:
@@ -174,6 +176,20 @@ def _print_macro(events: list[StepEvent], tick: int) -> None:
         print()
 
 
+def _print_transfer(events: list[StepEvent], tick: int) -> None:
+    for ev in events:
+        if ev.kind != "TRANSFER":
+            continue
+        p = ev.payload
+        print()
+        print(f"[tick {_fmt_tick(tick)}] TRANSFER {p['id']}")
+        print(f"natural={p.get('natural_future_reuse')} heldout={p.get('heldout_reuse')} g1={p.get('g1_reuse')}")
+        print(f"context: {p.get('context')}")
+        print(f"applied: {p.get('applied')}")
+        print(f"outcome: {p.get('outcome')}")
+        print()
+
+
 def _print_discovery(events: list[StepEvent], tick: int) -> None:
     for ev in events:
         if ev.kind != "DISCOVERY":
@@ -181,10 +197,9 @@ def _print_discovery(events: list[StepEvent], tick: int) -> None:
         p = ev.payload
         print()
         print(f"[tick {_fmt_tick(tick)}] DISCOVERY {p['id']}")
-        print(f"subsequent utility: natural={p.get('natural_future_reuse')} heldout={p.get('heldout_reuse')} g1={p.get('g1_reuse')}")
-        print(f"context: {p.get('context')}")
-        print(f"applied: {p.get('applied')}")
-        print(f"outcome: {p.get('outcome')}")
+        print(f"future DL gain: {p.get('future_dl_gain')}")
+        print(f"contexts: {p.get('contexts')}")
+        print(f"natural={p.get('natural_future_reuse')} heldout={p.get('heldout_reuse')}")
         print()
 
 
@@ -202,6 +217,7 @@ def _print_meta(events: list[StepEvent], tick: int) -> None:
 def persist_events(log: EventLog, events: list[StepEvent], tick: int) -> None:
     for ev in events:
         log.append(ev.kind, tick, **ev.payload)
+    log.flush()
 
 
 def run_session(

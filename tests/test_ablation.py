@@ -37,5 +37,7 @@ class TestAblation(unittest.TestCase):
         self.assertIn("g1_random", report.arms)
         self.assertIn("g1_shuffled", report.arms)
         self.assertIn("g1_empty", report.arms)
-        if report.macros_at_freeze > 0:
+        self.assertTrue(hasattr(report.arms["g0"], "dl_y_given_l_real"))
+        self.assertTrue(hasattr(report.arms["g0"], "dl_y_given_l_arm"))
+        if report.macros_at_freeze > 0 and frozen.library.promoted_items():
             self.assertGreaterEqual(report.arms["g1"].candidates, 1)

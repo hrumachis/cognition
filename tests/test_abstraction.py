@@ -93,7 +93,7 @@ class TestAbstraction(unittest.TestCase):
         self.assertEqual(first, [])
         self.assertEqual(lib.get(name).g1_reuse, 1)
         self.assertEqual(lib.get(name).natural_future_reuse, 0)
-        self.assertFalse(lib.get(name).qualifies_for_discovery)
+        self.assertFalse(lib.get(name).qualifies_for_transfer)
 
     def test_cannot_retire_parent_of_active_child(self) -> None:
         lib = Library()

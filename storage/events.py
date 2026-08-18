@@ -18,11 +18,14 @@ class EventLog:
         event = {"kind": kind, "tick": tick, **payload}
         self._fh.write(json.dumps(event, separators=(",", ":"), sort_keys=True))
         self._fh.write("\n")
-        self._fh.flush()
         self.count += 1
         return event
 
+    def flush(self) -> None:
+        self._fh.flush()
+
     def close(self) -> None:
+        self._fh.flush()
         self._fh.close()
 
     def iter_events(self) -> Iterator[dict]:

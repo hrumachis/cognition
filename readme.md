@@ -33,7 +33,11 @@ A minimal universal system may bootstrap increasingly useful internal abstractio
 
 Does cumulative abstraction improve future discovery efficiency?
 
-A **MACRO ACCEPTED** event is only a compression name. **DISCOVERY** is reserved for subsequent utility: the first time that name is reused on a later tick, in a behavioral context.
+Event hierarchy:
+
+- **MACRO ACCEPTED** — historical MDL benefit; the name enters *probation*
+- **TRANSFER** — naturally reused on later untouched G0 (or held-out) data
+- **DISCOVERY** — survives a future G0 window with ΔDL_future − cost > τ and reuse in ≥ 2 contexts, then is promoted
 
 | Outcome | What it looks like |
 |---|---|

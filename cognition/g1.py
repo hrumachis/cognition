@@ -74,7 +74,7 @@ class MacroInstantiator:
 
 
 def build_schedule(library: Library) -> list[Term]:
-    items = sorted(library.active_items(), key=lambda a: (a.discovery_tick, a.id))
+    items = sorted(library.promoted_items(), key=lambda a: (a.discovery_tick, a.id))
     schedule: list[Term] = []
     seen_keys: set[str] = set()
 

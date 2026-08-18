@@ -13,6 +13,10 @@ from dataclasses import dataclass, field, replace
 
 from core.term import Reference, Term, referenced_names, replace_subterm, term_size
 
+STATUS_PROBATION = "probation"
+STATUS_ACTIVE = "active"
+STATUS_RETIRED = "retired"
+
 
 @dataclass
 class Abstraction:
@@ -31,8 +35,12 @@ class Abstraction:
     helped: int = 0
     failed: int = 0
     active: bool = True
+    status: str = STATUS_PROBATION
     behavior_class: str = "unknown"
     normal_form_pretty: str = ""
+    probation_g0_seen: int = 0
+    probation_contexts: tuple[str, ...] = ()
+    future_dl_gain: float = 0.0
 
     @property
     def definition_size(self) -> int:
@@ -44,8 +52,16 @@ class Abstraction:
         return self.natural_future_reuse + self.heldout_reuse
 
     @property
-    def qualifies_for_discovery(self) -> bool:
+    def qualifies_for_transfer(self) -> bool:
         return (self.natural_future_reuse + self.heldout_reuse) > 0
+
+    @property
+    def is_live(self) -> bool:
+        return self.status != STATUS_RETIRED
+
+    @property
+    def is_promoted(self) -> bool:
+        return self.status == STATUS_ACTIVE
 
     def to_obj(self) -> dict:
         from core.term import to_obj
@@ -65,9 +81,13 @@ class Abstraction:
             "execution_cost": self.execution_cost,
             "helped": self.helped,
             "failed": self.failed,
-            "active": self.active,
+            "active": self.status != STATUS_RETIRED,
+            "status": self.status,
             "behavior_class": self.behavior_class,
             "normal_form_pretty": self.normal_form_pretty,
+            "probation_g0_seen": self.probation_g0_seen,
+            "probation_contexts": list(self.probation_contexts),
+            "future_dl_gain": self.future_dl_gain,
         }
 
     @classmethod
@@ -93,26 +113,42 @@ class Abstraction:
             helped=int(obj.get("helped", 0)),
             failed=int(obj.get("failed", 0)),
             active=bool(obj.get("active", True)),
+            status=_status_from_obj(obj),
             behavior_class=str(obj.get("behavior_class", "unknown")),
             normal_form_pretty=str(obj.get("normal_form_pretty", "")),
+            probation_g0_seen=int(obj.get("probation_g0_seen", 0)),
+            probation_contexts=tuple(obj.get("probation_contexts", ())),
+            future_dl_gain=float(obj.get("future_dl_gain", 0.0)),
         )
+
+
+def _status_from_obj(obj: dict) -> str:
+    if "status" in obj:
+        return str(obj["status"])
+    return STATUS_ACTIVE if obj.get("active", True) else STATUS_RETIRED
 
 
 @dataclass
 class Library:
     items: dict[str, Abstraction] = field(default_factory=dict)
     next_serial: int = 1
+    generation: int = 0
+    _compress_cache: dict = field(default_factory=dict, repr=False, compare=False)
 
     def copy(self) -> "Library":
-        cloned = Library(next_serial=self.next_serial)
+        cloned = Library(next_serial=self.next_serial, generation=self.generation)
         cloned.items = {
             k: replace(v, parents=tuple(v.parents)) for k, v in self.items.items()
         }
         return cloned
 
+    def _invalidate_compress(self) -> None:
+        self.generation += 1
+        self._compress_cache.clear()
+
     def lookup(self, name: str) -> Term | None:
         item = self.items.get(name)
-        if item is None or not item.active:
+        if item is None or not item.is_live:
             return None
         return item.definition
 
@@ -120,7 +156,15 @@ class Library:
         return self.items.get(name)
 
     def active_items(self) -> list[Abstraction]:
-        return [a for a in self.items.values() if a.active]
+        """Live macros (probation + promoted). Used for compression/lookup."""
+        return [a for a in self.items.values() if a.is_live]
+
+    def promoted_items(self) -> list[Abstraction]:
+        """Survived the future test. G1 may instantiate only these."""
+        return [a for a in self.items.values() if a.is_promoted]
+
+    def probation_items(self) -> list[Abstraction]:
+        return [a for a in self.items.values() if a.status == STATUS_PROBATION]
 
     def active_names(self) -> tuple[str, ...]:
         return tuple(a.id for a in self.active_items())
@@ -135,6 +179,7 @@ class Library:
 
     def add(self, abstr: Abstraction) -> None:
         self.items[abstr.id] = abstr
+        self._invalidate_compress()
 
     def ancestors(self, name: str) -> set[str]:
         item = self.items.get(name)
@@ -163,6 +208,8 @@ class Library:
         if not self.can_retire(name):
             return False
         item.active = False
+        item.status = STATUS_RETIRED
+        self._invalidate_compress()
         return True
 
     def activate(self, name: str) -> bool:
@@ -170,6 +217,8 @@ class Library:
         if item is None or item.active:
             return False
         item.active = True
+        item.status = STATUS_ACTIVE
+        self._invalidate_compress()
         return True
 
     def parents_of(self, term: Term) -> tuple[str, ...]:
@@ -197,9 +246,13 @@ class Library:
 
     def compress(self, term: Term) -> Term:
         """Greedy largest-first replacement of definitions by references."""
+        cached = self._compress_cache.get(term)
+        if cached is not None:
+            return cached
         current = term
         active = self.by_size_desc()
         if not active:
+            self._compress_cache[term] = current
             return current
         for _ in range(1 + len(active)):
             changed = False
@@ -210,6 +263,7 @@ class Library:
                     changed = True
             if not changed:
                 break
+        self._compress_cache[term] = current
         return current
 
     def transfer_hits(
@@ -235,7 +289,7 @@ class Library:
             if name in already:
                 continue
             item = self.items.get(name)
-            if item is None or not item.active:
+            if item is None or not item.is_live:
                 continue
             if tick <= item.discovery_tick:
                 continue

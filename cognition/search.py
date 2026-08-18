@@ -45,7 +45,7 @@ class Search:
         library: Library | None = None,
     ) -> tuple[Term | None, str]:
         library = library or Library()
-        has_macros = bool(library.active_items())
+        has_macros = bool(library.promoted_items())
 
         if self.mode == "g0":
             return self._from_g0(seen)
@@ -87,7 +87,7 @@ class Search:
     def exhausted(self, library: Library | None = None) -> bool:
         if self.mode == "g0":
             return self.g0.exhausted()
-        if library is not None and library.active_items():
+        if library is not None and library.promoted_items():
             self.g1.sync(library)
         if self.mode == "g1":
             return self.g1.exhausted()

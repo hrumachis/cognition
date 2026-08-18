@@ -88,6 +88,7 @@ class TestEvolution(unittest.TestCase):
         self.assertIn("MACRO_ACCEPTED", kinds)
         self.assertNotIn("DISCOVERY", kinds)
         first = state.library.active_items()[0]
+        self.assertEqual(first.status, "probation")
         self.assertEqual(first.future_reuse, 0)
         self.assertGreaterEqual(first.discovery_occurrences, 4)
 
@@ -95,6 +96,8 @@ class TestEvolution(unittest.TestCase):
         from cognition.library import Abstraction
 
         state = CognitiveState()
+        from cognition.library import STATUS_ACTIVE
+
         state.library.add(
             Abstraction(
                 id="A0001",
@@ -103,6 +106,7 @@ class TestEvolution(unittest.TestCase):
                 discovery_tick=0,
                 discovery_context="manual",
                 dl_gain=4.0,
+                status=STATUS_ACTIVE,
             )
         )
         state.library.next_serial = 2
@@ -112,8 +116,28 @@ class TestEvolution(unittest.TestCase):
             result = cognitive_step(state, Limits(retire_every=10_000, propose_every=10**9))
             kinds.update(e.kind for e in result.events)
         self.assertNotIn("DISCOVERY", kinds)
+        self.assertNotIn("TRANSFER", kinds)
         self.assertGreater(state.library.get("A0001").g1_reuse, 0)
         self.assertEqual(state.library.get("A0001").natural_future_reuse, 0)
+
+    def test_probation_can_retire_without_promotion(self) -> None:
+        limits = Limits(
+            max_generated_size=7,
+            retire_every=10_000,
+            propose_every=5,
+            probation_window=3,
+            probation_min_contexts=9,
+            probation_tau=1000,
+        )
+        state = CognitiveState()
+        kinds: set[str] = set()
+        for _ in range(80):
+            result = cognitive_step(state, limits)
+            kinds.update(e.kind for e in result.events)
+        if "MACRO_ACCEPTED" in kinds:
+            self.assertTrue(
+                "RETIRE" in kinds or any(a.status == "probation" for a in state.library.items.values()),
+            )
 
     def test_step_is_deterministic(self) -> None:
         limits = Limits(max_generated_size=7, retire_every=10_000)

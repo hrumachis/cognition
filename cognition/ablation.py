@@ -29,7 +29,7 @@ from cognition.evolution import cognitive_step
 from cognition.library import Library
 from cognition.state import CognitiveState
 from core.limits import Limits
-from core.term import Apply, Atom, Term, term_size
+from core.term import Apply, Atom, Term, expand_references, term_size
 from storage.objects import content_hash
 
 
@@ -46,7 +46,8 @@ class ArmResult:
     novel_nontrivial: int
     reduction_steps: int
     dl_y: int
-    dl_y_given_l: int
+    dl_y_given_l_real: int
+    dl_y_given_l_arm: int
     g1_reuse: int
     natural_future_reuse: int
     heldout_reuse: int
@@ -94,14 +95,19 @@ def library_random_matched(library: Library, seed: int) -> Library:
 
 
 def library_shuffled(library: Library, seed: int) -> Library:
+    """Shuffle fully expanded primitive definitions.
+
+    Expanding first avoids cycles and broken parent links when macros
+    depend on each other.
+    """
     rng = random.Random(seed)
     trial = library.copy()
     items = trial.active_items()
-    defs = [a.definition for a in items]
-    rng.shuffle(defs)
-    for item, defn in zip(items, defs):
+    expanded = [expand_references(a.definition, trial.lookup) for a in items]
+    rng.shuffle(expanded)
+    for item, defn in zip(items, expanded):
         item.definition = defn
-        item.parents = trial.parents_of(defn)
+        item.parents = ()
     return trial
 
 
@@ -167,8 +173,10 @@ def run_arm(
 
     outcomes = [b.outcome for b in new_behs if b.steps > 0]
     dl_y = sum(term_size(t) for t in outcomes)
-    # Frozen L_T already paid for. Future-transfer question is DL(Y|L_T).
-    dl_y_l = archive_dl(outcomes, frozen.library) if outcomes else 0
+    # Common evaluator: does the real learned language understand this arm's Y?
+    dl_y_real = archive_dl(outcomes, frozen.library) if outcomes else 0
+    # Self-evaluator: does this arm's own library explain the Y it produced?
+    dl_y_arm = archive_dl(outcomes, state.library) if outcomes else 0
 
     return ArmResult(
         name=label or mode,
@@ -182,7 +190,8 @@ def run_arm(
         novel_nontrivial=len(novel_nontrivial),
         reduction_steps=state.stats.total_reduction_steps - steps_before,
         dl_y=dl_y,
-        dl_y_given_l=dl_y_l,
+        dl_y_given_l_real=dl_y_real,
+        dl_y_given_l_arm=dl_y_arm,
         g1_reuse=(
             sum(a.g1_reuse for a in state.library.active_items()) - g1_before
             if same_library
@@ -262,7 +271,8 @@ def format_report(report: AblationReport) -> str:
         f"macros={report.macros_at_freeze}  (training=G0 only, learning frozen)",
         "",
         "This compares a handcrafted G1 grammar under content controls.",
-        "A G1(real) < G0 result means this G1 schedule lost, not that abstractions cannot help.",
+        "A G1(real) < G0 result is evidence about this G1 policy on this benchmark,",
+        "not about learned abstractions in general.",
         "",
         f"{'metric':<24}" + "".join(f"{h:>{width}}" for h in headers),
         "-" * (24 + width * len(headers)),
@@ -271,13 +281,14 @@ def format_report(report: AblationReport) -> str:
         ("candidates", "candidates"),
         ("novel applied", "novel_applied"),
         ("novel normal forms", "novel_normal_forms"),
-        ("novel input→output", "novel_pairs"),
+        ("novel input->output", "novel_pairs"),
         ("novel classes", "novel_classes"),
         ("novel computed", "novel_computed"),
         ("novel nontrivial", "novel_nontrivial"),
         ("reduction steps", "reduction_steps"),
         ("DL(Y_future)", "dl_y"),
-        ("DL(Y_future|L_T)", "dl_y_given_l"),
+        ("DL(Y|L_real)", "dl_y_given_l_real"),
+        ("DL(Y|L_arm)", "dl_y_given_l_arm"),
         ("g1_reuse", "g1_reuse"),
         ("natural reuse", "natural_future_reuse"),
         ("heldout reuse", "heldout_reuse"),

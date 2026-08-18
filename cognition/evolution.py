@@ -14,9 +14,13 @@ from cognition.behavior import (
     observe_program,
     pretty_context,
 )
-from cognition.library import Abstraction
+from cognition.library import (
+    STATUS_ACTIVE,
+    STATUS_PROBATION,
+    Abstraction,
+)
 from cognition.state import CognitiveState
-from core.limits import MIN_DL_GAIN, Limits
+from core.limits import BIND_COST, MIN_DL_GAIN, Limits
 from core.term import pretty, term_size
 from storage.objects import content_hash
 
@@ -117,7 +121,7 @@ def cognitive_step(
             continue
         events.append(
             StepEvent(
-                "DISCOVERY",
+                "TRANSFER",
                 {
                     "id": name,
                     "natural_future_reuse": item.natural_future_reuse,
@@ -126,14 +130,17 @@ def cognitive_step(
                     "context": pretty_context(beh.args),
                     "outcome": pretty(beh.outcome),
                     "applied": pretty(beh.applied),
-                    "note": "subsequent utility on a G0/held-out computation",
+                    "note": "natural reuse on later untouched G0/held-out data",
                 },
             )
         )
-        state.stats.discovery_ticks.append(state.tick)
-        state.stats.last_discovery = name
-        state.stats.last_discovery_tick = state.tick
-        display["kind"] = "discovery"
+        display["kind"] = "transfer"
+
+    if generator == "G0":
+        _note_probation_window(state, behaviors)
+
+    if allow_promote:
+        _review_probation(state, limits, events, display)
 
     events.append(
         StepEvent(
@@ -220,7 +227,7 @@ def _consider_abstractions(
             continue
         if accepted >= limits.max_abstractions_accepted_per_tick:
             break
-        _promote_macro(state, prop.term, float(gain), prop.occurrences, events)
+        _accept_probation(state, prop.term, float(gain), prop.occurrences, events)
         accepted += 1
         display["kind"] = "macro"
 
@@ -229,14 +236,14 @@ def _consider_abstractions(
         display["active"] = len(state.library.active_items())
 
 
-def _promote_macro(
+def _accept_probation(
     state: CognitiveState,
     definition: Term,
     gain: float,
     occurrences: int,
     events: list[StepEvent],
 ) -> None:
-    parent_version = state.version
+    """Historical MDL benefit only. The name is not promoted yet."""
     previous = state.library.copy()
     name = state.library.allocate_id()
     bclass, nf = classify_definition(definition, state.library.lookup, Limits())
@@ -251,6 +258,7 @@ def _promote_macro(
         future_reuse=0,
         helped=0,
         active=True,
+        status=STATUS_PROBATION,
         behavior_class=bclass,
         normal_form_pretty=pretty(nf),
     )
@@ -278,7 +286,6 @@ def _promote_macro(
     state.prev_library = previous
     state.library = candidate_lib
     state.version += 1
-    state.stats.promotions += 1
     state.stats.abstractions_accepted += 1
     state.stats.macro_ticks.append(state.tick)
     state.stats.last_macro = name
@@ -287,12 +294,11 @@ def _promote_macro(
         state.history[-1].__class__(
             version=state.version,
             tick=state.tick,
-            parent=parent_version,
-            reason=f"accept:{name}",
+            parent=state.version - 1,
+            reason=f"probation:{name}",
             library_ids=state.library.active_names(),
         )
     )
-    # One rollback snapshot only. Version 0 stays for bootstrap restore.
     state.library_snapshots = {0: state.library_snapshots.get(0, previous)}
 
     events.append(
@@ -304,6 +310,7 @@ def _promote_macro(
                 "normal_form": pretty(nf),
                 "historical_occurrences": occurrences,
                 "past_dl_gain": int(gain),
+                "status": STATUS_PROBATION,
                 "future_reuse": 0,
                 "g1_reuse": 0,
                 "natural_future_reuse": 0,
@@ -317,28 +324,101 @@ def _promote_macro(
             },
         )
     )
-    events.append(
-        StepEvent(
-            "PROMOTE",
-            {
-                "version": state.version,
-                "parent": parent_version,
-                "reason": f"accept:{name}",
-            },
-        )
-    )
-    if state.library.depth_of(name) >= 2:
-        events.append(
-            StepEvent(
-                "META",
-                {
-                    "id": name,
-                    "parents": list(abstr.parents),
-                    "depth": state.library.depth_of(name),
-                    "note": "abstraction depends on earlier abstraction",
-                },
+
+
+def _note_probation_window(state: CognitiveState, behaviors: list) -> None:
+    computed = [b for b in behaviors if b.computed]
+    if not computed:
+        return
+    for item in state.library.probation_items():
+        if state.tick <= item.discovery_tick:
+            continue
+        item.probation_g0_seen += 1
+        ctx = {pretty_context(b.args) for b in computed}
+        item.probation_contexts = tuple(sorted(set(item.probation_contexts) | ctx))
+
+
+def _review_probation(
+    state: CognitiveState,
+    limits: Limits,
+    events: list[StepEvent],
+    display: dict[str, Any],
+) -> None:
+    window = limits.probation_window
+    tau = limits.probation_tau
+    min_ctx = limits.probation_min_contexts
+    for item in list(state.library.probation_items()):
+        if item.probation_g0_seen < window:
+            continue
+        outcomes = [
+            b.outcome
+            for b in state.archive.behaviors
+            if b.tick > item.discovery_tick and b.generator == "G0" and b.steps > 0
+        ][:window]
+        without = state.library.copy()
+        ghost = without.get(item.id)
+        if ghost is not None:
+            ghost.status = "retired"
+            ghost.active = False
+        dl_without = archive_dl(outcomes, without) if outcomes else 0
+        dl_with = archive_dl(outcomes, state.library) if outcomes else 0
+        delta = dl_without - dl_with
+        cost = BIND_COST + term_size(item.definition)
+        score = delta - cost
+        item.future_dl_gain = float(score)
+        contexts = len(item.probation_contexts)
+        if score > tau and contexts >= min_ctx:
+            item.status = STATUS_ACTIVE
+            state.stats.promotions += 1
+            events.append(
+                StepEvent(
+                    "PROMOTE",
+                    {
+                        "id": item.id,
+                        "future_dl_gain": score,
+                        "contexts": contexts,
+                        "window": len(outcomes),
+                    },
+                )
             )
-        )
+            events.append(
+                StepEvent(
+                    "DISCOVERY",
+                    {
+                        "id": item.id,
+                        "future_dl_gain": score,
+                        "contexts": contexts,
+                        "natural_future_reuse": item.natural_future_reuse,
+                        "heldout_reuse": item.heldout_reuse,
+                        "note": "survived future G0 test with multi-context transfer",
+                    },
+                )
+            )
+            state.stats.discovery_ticks.append(state.tick)
+            state.stats.last_discovery = item.id
+            state.stats.last_discovery_tick = state.tick
+            display["kind"] = "discovery"
+        else:
+            if state.library.can_retire(item.id):
+                state.library.retire(item.id)
+            else:
+                item.status = STATUS_PROBATION
+                continue
+            state.stats.abstractions_rejected += 1
+            state.stats.abstractions_retired += 1
+            events.append(
+                StepEvent(
+                    "RETIRE",
+                    {
+                        "id": item.id,
+                        "reason": "failed_probation",
+                        "future_dl_gain": score,
+                        "contexts": contexts,
+                        "tau": tau,
+                        "min_contexts": min_ctx,
+                    },
+                )
+            )
 
 
 def rollback(state: CognitiveState, reason: str) -> bool:

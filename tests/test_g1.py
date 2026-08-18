@@ -5,7 +5,7 @@ import unittest
 from tests.helpers import I_term, S
 
 from cognition.g1 import MacroInstantiator, build_schedule
-from cognition.library import Abstraction, Library
+from cognition.library import STATUS_ACTIVE, Abstraction, Library
 from cognition.search import Search
 from core.term import Quote, Reference, pretty, referenced_names
 
@@ -22,6 +22,7 @@ class TestG1(unittest.TestCase):
                 discovery_tick=10,
                 discovery_context="t",
                 dl_gain=4.0,
+                status=STATUS_ACTIVE,
             )
         )
         return lib
@@ -60,6 +61,7 @@ class TestG1(unittest.TestCase):
                 discovery_tick=11,
                 discovery_context="t",
                 dl_gain=1.0,
+                status=STATUS_ACTIVE,
             )
         )
         schedule = build_schedule(lib)

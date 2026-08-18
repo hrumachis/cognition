@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from cognition.library import Abstraction, Library
 from core.limits import BIND_COST, MIN_ABSTRACTION_SIZE, MIN_DL_GAIN, MIN_OCCURRENCES
-from core.term import Apply, Term, pretty, subterms, term_size
+from core.term import Apply, Quote, Term, pretty, subterms, term_size
 from storage.objects import content_hash
 
 
@@ -131,12 +131,63 @@ def propose(
     return scored
 
 
+def _contains(haystack: Term, needle: Term) -> bool:
+    if haystack == needle:
+        return True
+    if isinstance(haystack, Apply):
+        return _contains(haystack.func, needle) or _contains(haystack.arg, needle)
+    if isinstance(haystack, Quote):
+        return _contains(haystack.body, needle)
+    return False
+
+
+def affected_terms(definition: Term, library: Library, archive_terms: list[Term]) -> list[Term]:
+    """Terms whose encoding can change if `definition` becomes a name."""
+    out: list[Term] = []
+    for term in archive_terms:
+        if _contains(term, definition) or _contains(library.compress(term), definition):
+            out.append(term)
+    return out
+
+
 def exact_gain(
     definition: Term,
     library: Library,
     archive_terms: list[Term],
     old_dl: int | None = None,
 ) -> int:
+    """Exact DL gain of adding `definition`. Only recompresses affected terms."""
+    if old_dl is None:
+        old_dl = total_dl(archive_terms, library)
+    hit = affected_terms(definition, library, archive_terms)
+    trial = library.copy()
+    name = trial.allocate_id()
+    trial.add(
+        Abstraction(
+            id=name,
+            definition=definition,
+            parents=trial.parents_of(definition),
+            discovery_tick=0,
+            discovery_context="trial",
+            dl_gain=0.0,
+        )
+    )
+    old_part = 0
+    new_part = 0
+    for term in hit:
+        old_part += term_dl(library.compress(term))
+        new_part += term_dl(trial.compress(term))
+    # library_dl grows by BIND_COST + |definition|; unaffected encodings stay put.
+    return old_part - new_part - BIND_COST - term_dl(definition)
+
+
+def exact_gain_full(
+    definition: Term,
+    library: Library,
+    archive_terms: list[Term],
+    old_dl: int | None = None,
+) -> int:
+    """Brute-force total_dl comparison. Used to prove exact_gain equivalence."""
     if old_dl is None:
         old_dl = total_dl(archive_terms, library)
     trial = library.copy()
@@ -151,8 +202,7 @@ def exact_gain(
             dl_gain=0.0,
         )
     )
-    new_dl = total_dl(archive_terms, trial)
-    return old_dl - new_dl
+    return old_dl - total_dl(archive_terms, trial)
 
 
 def pretty_definition(term: Term) -> str:

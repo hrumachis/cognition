@@ -12,6 +12,7 @@ current alphabet (S, K, then active abstraction ids).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from core.term import Apply, Atom, Reference, Term, PRIMITIVES, term_size
 
@@ -122,6 +123,7 @@ def _term_key(term: Term) -> str:
     return pretty_key(term)
 
 
+@lru_cache(maxsize=65536)
 def pretty_key(term: Term) -> str:
     # Compact structural key; cheaper than JSON for the seen-set.
     if isinstance(term, Atom):
