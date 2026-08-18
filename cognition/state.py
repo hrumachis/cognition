@@ -63,6 +63,15 @@ class Stats:
     exact_probations: int = 0
     exact_positive: int = 0
     exact_promoted: int = 0
+    proposal_classify_calls: int = 0
+    proposal_classify_reduction_steps: int = 0
+    proposal_exact_score_calls: int = 0
+    proposal_exact_score_compressions: int = 0
+
+    @property
+    def proposal_compute(self) -> int:
+        """Classify reducer steps plus exact-score compressions. Not program execution."""
+        return self.proposal_classify_reduction_steps + self.proposal_exact_score_compressions
 
     def discoveries_per(self, window: int) -> float:
         if self.ticks <= 0:
@@ -109,6 +118,11 @@ class Stats:
             "exact_probations": self.exact_probations,
             "exact_positive": self.exact_positive,
             "exact_promoted": self.exact_promoted,
+            "proposal_classify_calls": self.proposal_classify_calls,
+            "proposal_classify_reduction_steps": self.proposal_classify_reduction_steps,
+            "proposal_exact_score_calls": self.proposal_exact_score_calls,
+            "proposal_exact_score_compressions": self.proposal_exact_score_compressions,
+            "proposal_compute": self.proposal_compute,
         }
 
     @classmethod
@@ -144,6 +158,10 @@ class Stats:
             exact_probations=int(obj.get("exact_probations", 0)),
             exact_positive=int(obj.get("exact_positive", 0)),
             exact_promoted=int(obj.get("exact_promoted", 0)),
+            proposal_classify_calls=int(obj.get("proposal_classify_calls", 0)),
+            proposal_classify_reduction_steps=int(obj.get("proposal_classify_reduction_steps", 0)),
+            proposal_exact_score_calls=int(obj.get("proposal_exact_score_calls", 0)),
+            proposal_exact_score_compressions=int(obj.get("proposal_exact_score_compressions", 0)),
         )
 
 

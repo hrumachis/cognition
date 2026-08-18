@@ -195,6 +195,7 @@ def _consider_abstractions(
     ineligible = set(state.archive.rejected_hashes)
     ineligible |= {content_hash(c.definition) for c in state.probation}
     propose_stats: dict[str, int] = {}
+    propose_compute: dict[str, int] = {}
     proposals = propose(
         library=state.library,
         archive_terms=experience,
@@ -203,6 +204,13 @@ def _consider_abstractions(
         model=state.proposal_model,
         allow_schemas=limits.allow_schemas,
         stats_out=propose_stats,
+        compute=propose_compute,
+    )
+    state.stats.proposal_classify_calls += propose_compute.get("classify_calls", 0)
+    state.stats.proposal_classify_reduction_steps += propose_compute.get("classify_steps", 0)
+    state.stats.proposal_exact_score_calls += propose_compute.get("exact_score_calls", 0)
+    state.stats.proposal_exact_score_compressions += propose_compute.get(
+        "exact_score_compressions", 0
     )
     state.stats.schema_candidates_considered += propose_stats.get("schema_considered", 0)
     state.stats.exact_candidates_considered += propose_stats.get("exact_considered", 0)
@@ -254,7 +262,12 @@ def _start_probation(
     occurrences = prop.occurrences
     kind = prop.kind
     baseline_ids = state.library.promoted_names()
-    bclass, nf = classify_definition(definition, state.library.lookup, Limits())
+    classify_steps: list[int] = []
+    bclass, nf = classify_definition(
+        definition, state.library.lookup, Limits(), steps_out=classify_steps
+    )
+    state.stats.proposal_classify_calls += 1
+    state.stats.proposal_classify_reduction_steps += sum(classify_steps)
     if prop.behavior_class and prop.behavior_class != "unknown":
         bclass = prop.behavior_class
     trial = Abstraction(

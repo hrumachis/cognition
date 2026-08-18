@@ -110,33 +110,51 @@ def classify_outcome(applied: Term, outcome: Term, status: str, steps: int) -> s
     return "novel"
 
 
-def classify_definition(definition: Term, lookup, limits: Limits) -> tuple[str, Term]:
-    """Semantic class of a macro from its NF and a few probes."""
+def classify_definition(
+    definition: Term,
+    lookup,
+    limits: Limits,
+    steps_out: list[int] | None = None,
+) -> tuple[str, Term]:
+    """Semantic class of a macro from its NF and a few probes.
+
+    Reducer steps used here are proposal compute, not program execution.
+    Pass ``steps_out`` to record them.
+    """
+    used = 0
     expanded = expand_references(definition, lookup)
     raw = reduce_term(expanded, lookup=lookup, limits=limits)
+    used += raw.steps
+    klass = ""
+    nf = raw.term
     if raw.ok and isinstance(raw.term, Atom) and raw.term.name in PRIMITIVES:
-        return f"existing primitive {raw.term.name}", raw.term
-
-    s, k = Atom("S"), Atom("K")
-    id_hits = 0
-    for probe in (s, k):
-        result = reduce_term(Apply(expanded, probe), lookup=lookup, limits=limits)
-        if result.ok and result.term == probe:
-            id_hits += 1
-    if id_hits == 2:
-        return "identity", raw.term
-
-    const_hits = 0
-    for x, y in ((s, k), (k, s)):
-        result = reduce_term(apply_args(expanded, (x, y)), lookup=lookup, limits=limits)
-        if result.ok and result.term == x:
-            const_hits += 1
-    if const_hits == 2:
-        return "constant", raw.term
-
-    if raw.steps == 0:
-        return "stuck", raw.term
-    return "novel", raw.term
+        klass = f"existing primitive {raw.term.name}"
+    else:
+        s, k = Atom("S"), Atom("K")
+        id_hits = 0
+        for probe in (s, k):
+            result = reduce_term(Apply(expanded, probe), lookup=lookup, limits=limits)
+            used += result.steps
+            if result.ok and result.term == probe:
+                id_hits += 1
+        if id_hits == 2:
+            klass = "identity"
+        else:
+            const_hits = 0
+            for x, y in ((s, k), (k, s)):
+                result = reduce_term(apply_args(expanded, (x, y)), lookup=lookup, limits=limits)
+                used += result.steps
+                if result.ok and result.term == x:
+                    const_hits += 1
+            if const_hits == 2:
+                klass = "constant"
+            elif raw.steps == 0:
+                klass = "stuck"
+            else:
+                klass = "novel"
+    if steps_out is not None:
+        steps_out.append(used)
+    return klass, nf
 
 
 # Host probe set. Documented bias: only S and K, arities 1–3.

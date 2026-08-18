@@ -228,7 +228,7 @@ class Predictor:
         p_maj = _smoothed_prob(self.global_counts, actual)
         if expert == "raw":
             return p_raw
-        if expert in {"abs", "compressed", "exact"}:
+        if expert in {"full", "full-compressed", "compressed", "abs"}:
             return p_abs
         if expert == "schema":
             return p_schema

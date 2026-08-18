@@ -45,10 +45,10 @@
   "probation_trials": 1,
   "promoted": 1,
   "protocol": "experiment-v4",
-  "run_commit": "07f3d23704f84c0e0991e0fb62bb5167b30ff882",
+  "run_commit": "b9e7ed3e464594f103d28648d6a6c1a6e6943541",
   "run_config_hash": "683c23185ee104ec3c3374036c572c64cc6e28e3ec91397e0a58e6ccb49a9559",
   "seed": 0,
-  "source_commit": "07f3d23704f84c0e0991e0fb62bb5167b30ff882",
+  "source_commit": "b9e7ed3e464594f103d28648d6a6c1a6e6943541",
   "tick": 30,
   "version": 1
 }

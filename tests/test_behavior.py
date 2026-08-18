@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import unittest
 
-from tests.helpers import K, S
+from tests.helpers import I_term, K, S
 
-from cognition.behavior import observe_program
+from cognition.behavior import classify_definition, observe_program
 from cognition.state import Archive
 from core.limits import Limits
 
@@ -28,3 +28,10 @@ class TestBehavior(unittest.TestCase):
         self.assertTrue(archive.add_behavior(first, lookup=lambda _n: None))
         self.assertFalse(archive.add_behavior(first, lookup=lambda _n: None))
         self.assertEqual(len(archive.behaviors), 1)
+
+    def test_classify_definition_records_reduction_steps(self) -> None:
+        steps: list[int] = []
+        klass, _nf = classify_definition(I_term(), lambda _n: None, Limits(), steps_out=steps)
+        self.assertEqual(klass, "identity")
+        self.assertEqual(len(steps), 1)
+        self.assertGreater(steps[0], 0)

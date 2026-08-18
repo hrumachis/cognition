@@ -99,6 +99,7 @@ def propose(
     model=None,
     allow_schemas: bool = True,
     stats_out: dict | None = None,
+    compute: dict | None = None,
 ) -> list[Proposal]:
     """Rank eligible subterms, then exactly score the top ``max_proposals``.
 
@@ -159,7 +160,7 @@ def propose(
         ranked[i] = _with_ranks(prop, historical_rank=i + 1)
 
     shortlist = ranked[:PROPOSE_CLASSIFY_CAP]
-    annotated = [_annotate_proposal(p, library, model) for p in shortlist]
+    annotated = [_annotate_proposal(p, library, model, compute=compute) for p in shortlist]
     annotated.sort(
         key=lambda p: (p.model_expected_value, p.estimated_gain, p.occurrences, p.term_hash),
         reverse=True,
@@ -170,7 +171,7 @@ def propose(
     top = _select_with_exploration(annotated, ranked, max_proposals)
     scored: list[Proposal] = []
     old_dl = total_dl(archive_terms, library)
-    gains = _score_gains(top, library, archive_terms, old_dl)
+    gains = _score_gains(top, library, archive_terms, old_dl, compute=compute)
     for cand, gain in zip(top, gains):
         scored.append(
             Proposal(
@@ -215,12 +216,16 @@ def _with_ranks(
     )
 
 
-def _annotate_proposal(prop: Proposal, library: Library, model) -> Proposal:
+def _annotate_proposal(prop: Proposal, library: Library, model, compute: dict | None = None) -> Proposal:
     from cognition.behavior import classify_definition
     from cognition.proposal_model import candidate_features
     from core.limits import Limits
 
-    bclass, _nf = classify_definition(prop.term, library.lookup, Limits())
+    classify_steps: list[int] = []
+    bclass, _nf = classify_definition(prop.term, library.lookup, Limits(), steps_out=classify_steps)
+    if compute is not None:
+        compute["classify_calls"] = compute.get("classify_calls", 0) + 1
+        compute["classify_steps"] = compute.get("classify_steps", 0) + sum(classify_steps)
     depth = 1
     parents = library.parents_of(prop.term)
     if parents:
@@ -288,11 +293,19 @@ def _score_gains(
     library: Library,
     archive_terms: list[Term],
     old_dl: int,
+    compute: dict | None = None,
 ) -> list[int]:
     # Live ticks stay serial. Spawning a Windows process pool every
     # propose step pickles the whole archive and turns Ctrl+C into
     # worker KeyboardInterrupt dumps. Ablation still uses map_ordered.
-    return [exact_gain(c.term, library, archive_terms, old_dl) for c in cands]
+    gains: list[int] = []
+    for cand in cands:
+        work: list[int] = []
+        gains.append(exact_gain(cand.term, library, archive_terms, old_dl, work_out=work))
+        if compute is not None:
+            compute["exact_score_calls"] = compute.get("exact_score_calls", 0) + 1
+            compute["exact_score_compressions"] = compute.get("exact_score_compressions", 0) + sum(work)
+    return gains
 
 
 def _exact_gain_job(job: tuple) -> int:
@@ -335,6 +348,7 @@ def exact_gain(
     library: Library,
     archive_terms: list[Term],
     old_dl: int | None = None,
+    work_out: list[int] | None = None,
 ) -> int:
     """Exact DL gain of adding `definition`. Only recompresses affected terms."""
     if old_dl is None:
@@ -358,6 +372,8 @@ def exact_gain(
     for term in hit:
         old_part += term_dl(library.compress(term))
         new_part += term_dl(trial.compress(term))
+    if work_out is not None:
+        work_out.append(2 * len(hit))
     # library_dl grows by BIND_COST + |definition|; unaffected encodings stay put.
     return old_part - new_part - BIND_COST - term_dl(definition)
 

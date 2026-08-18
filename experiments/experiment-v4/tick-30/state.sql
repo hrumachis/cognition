@@ -219,9 +219,9 @@ INSERT INTO "meta" VALUES('tick','30');
 INSERT INTO "meta" VALUES('cognitive_version','1');
 INSERT INTO "meta" VALUES('seed','0');
 INSERT INTO "meta" VALUES('heldout','0');
-INSERT INTO "meta" VALUES('source_commit','07f3d23704f84c0e0991e0fb62bb5167b30ff882');
+INSERT INTO "meta" VALUES('source_commit','b9e7ed3e464594f103d28648d6a6c1a6e6943541');
 INSERT INTO "meta" VALUES('protocol','experiment-v4');
-INSERT INTO "meta" VALUES('run_commit','07f3d23704f84c0e0991e0fb62bb5167b30ff882');
+INSERT INTO "meta" VALUES('run_commit','b9e7ed3e464594f103d28648d6a6c1a6e6943541');
 INSERT INTO "meta" VALUES('run_config_hash','683c23185ee104ec3c3374036c572c64cc6e28e3ec91397e0a58e6ccb49a9559');
 INSERT INTO "meta" VALUES('dirty_at_start','1');
 INSERT INTO "meta" VALUES('proposal_model','{"gain_n": {"stuck": 1}, "gain_sum": {"stuck": 9.0}, "n_trials": 1, "n_useful": 1, "tables": {"class": {"identity": {}, "stuck": {"useful": 1}}, "depth": {"1": {"useful": 1}}, "gain": {"11+": {"useful": 1}, "2-4": {}, "5-10": {}}, "kind": {"exact": {"useful": 1}, "schema": {}}, "learned": {"0": {"useful": 1}}, "occ": {"4-5": {"useful": 1}, "6-8": {}, "9+": {}}, "size": {"5": {"useful": 1}, "7": {}}}}');
@@ -294,7 +294,7 @@ CREATE TABLE stats (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     blob TEXT NOT NULL
 );
-INSERT INTO "stats" VALUES(1,'{"abstractions_accepted": 3, "abstractions_rejected": 0, "abstractions_retired": 0, "computed_behaviors": 53, "discovery_ticks": [21], "exact_candidates_considered": 19, "exact_candidates_tested": 5, "exact_positive": 1, "exact_probations": 2, "exact_promoted": 1, "last_discovery": "A0001", "last_discovery_tick": 21, "last_macro": "A0003", "last_macro_tick": 30, "macro_ticks": [10, 20, 30], "macros_promoted": 1, "macros_retired": 0, "probations_failed": 0, "probations_started": 3, "promotions": 1, "proposals_evaluated": 12, "rollbacks": 0, "schema_candidates_considered": 110, "schema_candidates_tested": 7, "schema_positive": 0, "schema_probations": 1, "schema_promoted": 0, "terms_executed": 30, "ticks": 30, "total_reduction_steps": 115, "unique_behaviors": 115, "unique_results": 25, "unique_terms": 30}');
+INSERT INTO "stats" VALUES(1,'{"abstractions_accepted": 3, "abstractions_rejected": 0, "abstractions_retired": 0, "computed_behaviors": 53, "discovery_ticks": [21], "exact_candidates_considered": 19, "exact_candidates_tested": 5, "exact_positive": 1, "exact_probations": 2, "exact_promoted": 1, "last_discovery": "A0001", "last_discovery_tick": 21, "last_macro": "A0003", "last_macro_tick": 30, "macro_ticks": [10, 20, 30], "macros_promoted": 1, "macros_retired": 0, "probations_failed": 0, "probations_started": 3, "promotions": 1, "proposal_classify_calls": 84, "proposal_classify_reduction_steps": 239, "proposal_compute": 499, "proposal_exact_score_calls": 12, "proposal_exact_score_compressions": 260, "proposals_evaluated": 12, "rollbacks": 0, "schema_candidates_considered": 110, "schema_candidates_tested": 7, "schema_positive": 0, "schema_probations": 1, "schema_promoted": 0, "terms_executed": 30, "ticks": 30, "total_reduction_steps": 115, "unique_behaviors": 115, "unique_results": 25, "unique_terms": 30}');
 CREATE TABLE terms (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,

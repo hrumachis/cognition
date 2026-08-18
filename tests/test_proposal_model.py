@@ -99,3 +99,14 @@ class TestProposalModel(unittest.TestCase):
         self.assertTrue(props)
         self.assertTrue(all(p.behavior_class != "unknown" for p in props))
         self.assertTrue(any(p.selection == "explore" for p in props) or len(props) == 1)
+
+    def test_propose_records_classification_and_score_compute(self) -> None:
+        terms = []
+        for chunk in (app(S(), K(), K()), app(S(), K(), S()), app(K(), S(), S())):
+            terms.extend([chunk] * 5)
+        compute: dict[str, int] = {}
+        propose(Library(), terms, max_proposals=2, allow_schemas=False, compute=compute)
+        self.assertGreater(compute.get("classify_calls", 0), 0)
+        self.assertGreater(compute.get("classify_steps", 0), 0)
+        self.assertGreater(compute.get("exact_score_calls", 0), 0)
+        self.assertGreaterEqual(compute.get("exact_score_compressions", 0), 0)

@@ -184,6 +184,14 @@ def print_status(state: CognitiveState) -> None:
     print(f"diagnostic DL(X,Y)+DL(L): {payload['encoded_size']} / {payload['archive_raw_size']} ({payload['diagnostic_compression']:.2f}x)")
     print(f"terms executed: {stats.terms_executed}")
     print(f"average reduction steps: {avg_steps:.2f}")
+    useful = stats.schema_positive + stats.exact_positive
+    if stats.proposal_compute or useful:
+        per = (stats.proposal_compute / useful) if useful else 0.0
+        print(
+            f"proposal compute: classify_steps={stats.proposal_classify_reduction_steps} "
+            f"exact_score_compressions={stats.proposal_exact_score_compressions} "
+            f"total={stats.proposal_compute} per_useful={per:.1f}"
+        )
     print(f"probations started: {stats.probations_started}")
     print(f"probations failed: {stats.probations_failed}")
     print(f"discoveries (subsequent utility) / 10k: {stats.discoveries_per(10_000):.3f}")

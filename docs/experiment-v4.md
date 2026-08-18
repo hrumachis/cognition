@@ -10,7 +10,7 @@ v3 showed that exact subtree naming can discover transferable chunks (A0001) but
 
 **Proposal-utility model.** Completed probation trials update `P(future useful | features)` from definition size, historical occurrences, historical gain, behavior class, whether the definition names a learned abstraction, depth, and exact-vs-schema. Proposals are ranked by `P(useful) · E[G | useful]`. Probation is still the only promotion test. An empty model is uniform, so ranking equals historical compression until evidence exists.
 
-**Mixture predictor.** Raw spine, compressed-abstraction spine, and schema spine are separate experts. Mixture weights update prequentially. A representation earns influence only by improving predictions.
+**Mixture predictor.** Raw spine, **full-compressed** spine (the whole live library: exact chunks and schemas), and schema-only spine are separate experts. Do not call the full-library expert "exact." Arm E (`--exact-only`) is the exact-chunk baseline. Mixture weights update prequentially. A representation earns influence only by improving predictions.
 
 **Arm E vs arm P.** `--exact-only` is the exact-chunk control (arm E). Default is exact + schemas (arm P). Official training and `--v3-prior` seed the proposal model from the committed v3 overnight trial records (`experiments/experiment-v3/proposal_prior.json`) so both arms start from the same M0. `--train-only` trains through size 13 without revealing the size-15 holdout.
 
@@ -33,12 +33,12 @@ There are `SIZE13_RAW_TERM_COUNT = 20134` raw SK terms through size 13.
 
 ## Questions
 
-1. `DL(Y_15 | L_P) < DL(Y_15 | L_E)` — do schemas compress unseen programs better than exact chunks?
-2. `CL(Y_15 | L_P) < CL(Y_15 | raw)` — do schemas earn mixture weight?
+1. `DL(Y_15 | L_P) < DL(Y_15 | L_E)` — do schemas compress unseen programs better than exact chunks? This is the **primary** v4 comparison. Ground-macro random/rejected libraries are secondary diagnostics only; they are not schema-matched.
+2. `CL(Y_15 | L_P) < CL(Y_15 | raw)` — does the full-compressed or schema expert beat raw?
 3. Does parameterized learning produce useful depth > 1?
 4. Does the proposal model raise `P(future useful)` among tested candidates relative to v3's historical-gain ranking?
 
-Report also: promoted schemas, natural future reuse, holdout gain, max useful depth, and compute per useful abstraction.
+Report also: promoted schemas, natural future reuse, holdout gain, max useful depth, and compute per useful abstraction. Proposal compute is `proposal_classify_reduction_steps + proposal_exact_score_compressions` (semantic-class reductions plus exact-score compressions). It is not counted as program-execution reduction steps.
 
 ## What we will not do
 

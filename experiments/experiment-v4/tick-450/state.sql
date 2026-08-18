@@ -1435,9 +1435,9 @@ INSERT INTO "meta" VALUES('tick','450');
 INSERT INTO "meta" VALUES('cognitive_version','5');
 INSERT INTO "meta" VALUES('seed','0');
 INSERT INTO "meta" VALUES('heldout','0');
-INSERT INTO "meta" VALUES('source_commit','07f3d23704f84c0e0991e0fb62bb5167b30ff882');
+INSERT INTO "meta" VALUES('source_commit','b9e7ed3e464594f103d28648d6a6c1a6e6943541');
 INSERT INTO "meta" VALUES('protocol','experiment-v4');
-INSERT INTO "meta" VALUES('run_commit','07f3d23704f84c0e0991e0fb62bb5167b30ff882');
+INSERT INTO "meta" VALUES('run_commit','b9e7ed3e464594f103d28648d6a6c1a6e6943541');
 INSERT INTO "meta" VALUES('run_config_hash','683c23185ee104ec3c3374036c572c64cc6e28e3ec91397e0a58e6ccb49a9559');
 INSERT INTO "meta" VALUES('dirty_at_start','1');
 INSERT INTO "meta" VALUES('proposal_model','{"gain_n": {"identity": 1, "stuck": 9}, "gain_sum": {"identity": 5.0, "stuck": 49.0}, "n_trials": 43, "n_useful": 10, "tables": {"class": {"existing primitive K": {"useless": 3}, "existing primitive S": {"useless": 3}, "identity": {"useful": 1}, "novel": {"useless": 4}, "stuck": {"useful": 9, "useless": 23}}, "depth": {"1": {"useful": 10, "useless": 32}, "2+": {"useless": 1}}, "gain": {"11+": {"useful": 10, "useless": 33}, "2-4": {}, "5-10": {}}, "kind": {"exact": {"useful": 5, "useless": 8}, "schema": {"useful": 5, "useless": 25}}, "learned": {"0": {"useful": 10, "useless": 32}, "1": {"useless": 1}}, "occ": {"4-5": {"useful": 1}, "6-8": {}, "9+": {"useful": 9, "useless": 33}}, "size": {"5": {"useful": 9, "useless": 27}, "7": {"useful": 1, "useless": 6}}}}');
@@ -1632,7 +1632,7 @@ CREATE TABLE stats (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     blob TEXT NOT NULL
 );
-INSERT INTO "stats" VALUES(1,'{"abstractions_accepted": 45, "abstractions_rejected": 0, "abstractions_retired": 0, "computed_behaviors": 614, "discovery_ticks": [21, 77, 82, 132, 242], "exact_candidates_considered": 1644, "exact_candidates_tested": 47, "exact_positive": 5, "exact_probations": 13, "exact_promoted": 2, "last_discovery": "A0023", "last_discovery_tick": 242, "last_macro": "A0045", "last_macro_tick": 450, "macro_ticks": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 320, 330, 340, 350, 360, 370, 380, 390, 400, 410, 420, 430, 440, 450], "macros_promoted": 5, "macros_retired": 0, "probations_failed": 38, "probations_started": 45, "promotions": 5, "proposals_evaluated": 180, "rollbacks": 0, "schema_candidates_considered": 3811, "schema_candidates_tested": 133, "schema_positive": 5, "schema_probations": 32, "schema_promoted": 3, "terms_executed": 450, "ticks": 450, "total_reduction_steps": 1106, "unique_behaviors": 899, "unique_results": 117, "unique_terms": 450}');
+INSERT INTO "stats" VALUES(1,'{"abstractions_accepted": 45, "abstractions_rejected": 0, "abstractions_retired": 0, "computed_behaviors": 614, "discovery_ticks": [21, 77, 82, 132, 242], "exact_candidates_considered": 1644, "exact_candidates_tested": 47, "exact_positive": 5, "exact_probations": 13, "exact_promoted": 2, "last_discovery": "A0023", "last_discovery_tick": 242, "last_macro": "A0045", "last_macro_tick": 450, "macro_ticks": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 320, 330, 340, 350, 360, 370, 380, 390, 400, 410, 420, 430, 440, 450], "macros_promoted": 5, "macros_retired": 0, "probations_failed": 38, "probations_started": 45, "promotions": 5, "proposal_classify_calls": 1470, "proposal_classify_reduction_steps": 3875, "proposal_compute": 29619, "proposal_exact_score_calls": 180, "proposal_exact_score_compressions": 25744, "proposals_evaluated": 180, "rollbacks": 0, "schema_candidates_considered": 3811, "schema_candidates_tested": 133, "schema_positive": 5, "schema_probations": 32, "schema_promoted": 3, "terms_executed": 450, "ticks": 450, "total_reduction_steps": 1106, "unique_behaviors": 899, "unique_results": 117, "unique_terms": 450}');
 CREATE TABLE terms (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,

@@ -271,9 +271,11 @@ def _predictor_row(state: CognitiveState) -> dict:
         "coverage": pred.coverage(),
         "mix_bits": pred.log_loss_bits,
         "raw_bits": pred.raw_log_loss_bits,
+        "full_bits": pred.abs_log_loss_bits,
         "abs_bits": pred.abs_log_loss_bits,
         "schema_bits": pred.schema_log_loss_bits,
         "mix_raw": pred.mix_weights()[0],
+        "mix_full": pred.mix_weights()[1],
         "mix_abs": pred.mix_weights()[1],
         "mix_schema": pred.mix_weights()[2],
         "log_loss_bits": pred.log_loss_bits,
@@ -346,6 +348,11 @@ def _stats_row(state: CognitiveState) -> dict:
         "exact_probations": s.exact_probations,
         "exact_positive": s.exact_positive,
         "exact_promoted": s.exact_promoted,
+        "proposal_classify_calls": s.proposal_classify_calls,
+        "proposal_classify_reduction_steps": s.proposal_classify_reduction_steps,
+        "proposal_exact_score_calls": s.proposal_exact_score_calls,
+        "proposal_exact_score_compressions": s.proposal_exact_score_compressions,
+        "proposal_compute": s.proposal_compute,
     }
 
 

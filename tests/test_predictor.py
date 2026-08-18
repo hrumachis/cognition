@@ -95,10 +95,11 @@ class TestStructuralPredictor(unittest.TestCase):
         ]
         mix = pred.expert_bits(behs, lib, "mix")
         raw = pred.expert_bits(behs, None, "raw")
-        abs_bits = pred.expert_bits(behs, lib, "abs")
+        full_bits = pred.expert_bits(behs, lib, "full")
         self.assertGreater(mix, 0.0)
         self.assertGreater(raw, 0.0)
-        self.assertGreater(abs_bits, 0.0)
+        self.assertGreater(full_bits, 0.0)
+        self.assertAlmostEqual(full_bits, pred.expert_bits(behs, lib, "full-compressed"))
 
     def test_mixture_matches_single_expert_without_library(self) -> None:
         pred = Predictor()

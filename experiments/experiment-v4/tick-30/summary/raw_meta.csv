@@ -4,9 +4,9 @@ tick,30
 cognitive_version,1
 seed,0
 heldout,0
-source_commit,07f3d23704f84c0e0991e0fb62bb5167b30ff882
+source_commit,b9e7ed3e464594f103d28648d6a6c1a6e6943541
 protocol,experiment-v4
-run_commit,07f3d23704f84c0e0991e0fb62bb5167b30ff882
+run_commit,b9e7ed3e464594f103d28648d6a6c1a6e6943541
 run_config_hash,683c23185ee104ec3c3374036c572c64cc6e28e3ec91397e0a58e6ccb49a9559
 dirty_at_start,1
 proposal_model,"{""gain_n"": {""stuck"": 1}, ""gain_sum"": {""stuck"": 9.0}, ""n_trials"": 1, ""n_useful"": 1, ""tables"": {""class"": {""identity"": {}, ""stuck"": {""useful"": 1}}, ""depth"": {""1"": {""useful"": 1}}, ""gain"": {""11+"": {""useful"": 1}, ""2-4"": {}, ""5-10"": {}}, ""kind"": {""exact"": {""useful"": 1}, ""schema"": {}}, ""learned"": {""0"": {""useful"": 1}}, ""occ"": {""4-5"": {""useful"": 1}, ""6-8"": {}, ""9+"": {}}, ""size"": {""5"": {""useful"": 1}, ""7"": {}}}}"
