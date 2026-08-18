@@ -47,7 +47,9 @@ The first controlled test of that question is:
 python main.py --ablate --freeze-tick 150 --budget 80
 ```
 
-That freezes the library at tick T and compares **G0** vs **G1(L_T)** on the same future budget.
+Training is **G0 only**. Then L_T is frozen and five arms explore the same future budget with no further learning: G0, G1(real macros), G1(random same-size chunks), G1(shuffled definitions), G1(empty).
+
+DISCOVERY is only natural or held-out G0 reuse — never G1 instantiating the name it just learned. The primary transfer number is **DL(Y_future | L_T)**, not two-part DL including the library.
 
 ## Run
 

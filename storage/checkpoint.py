@@ -41,9 +41,12 @@ class CheckpointStore:
             "search": state.search.snapshot(),
             "stats": state.stats.to_obj(),
             "history": [h.to_obj() for h in state.history],
+            "prev_library": state.prev_library.to_obj() if state.prev_library else None,
             "library_snapshots": {
-                str(k): lib.to_obj() for k, lib in state.library_snapshots.items()
-            },
+                "0": state.library_snapshots[0].to_obj()
+            }
+            if 0 in state.library_snapshots
+            else {},
             "limits": _limits_obj(limits) if limits is not None else None,
         }
         _atomic_write_json(self.path, payload)
@@ -70,6 +73,8 @@ class CheckpointStore:
         for key, raw in payload.get("library_snapshots", {}).items():
             snaps[int(key)] = Library.from_obj(raw)
         state.library_snapshots = snaps
+        if payload.get("prev_library"):
+            state.prev_library = Library.from_obj(payload["prev_library"])
         if self.archive_path.exists():
             archive_obj = json.loads(self.archive_path.read_text(encoding="utf-8"))
             state.archive = Archive.from_obj(archive_obj)

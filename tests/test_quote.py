@@ -4,9 +4,9 @@ import unittest
 
 from tests.helpers import I_term, K, S, app
 
-from core.quote import decode_ast, encode_ast, quote, unquote
+from core.quote import TAG_APPLY, TAG_K, TAG_S, decode_ast, encode_ast, quote, unquote
 from core.reducer import reduce_term
-from core.term import Quote, pretty
+from core.term import Apply, Atom, Quote, pretty
 
 
 class TestQuote(unittest.TestCase):
@@ -37,3 +37,19 @@ class TestQuote(unittest.TestCase):
     def test_encode_is_not_python(self) -> None:
         encoded = encode_ast(I_term())
         self.assertFalse(callable(encoded))
+
+    def test_operational_unquote(self) -> None:
+        body = app(K(), S(), K())
+        result = reduce_term(Apply(Atom("U"), quote(body)))
+        self.assertEqual(result.status, "NORMAL")
+        self.assertEqual(result.term, S())
+
+    def test_ast_destructors(self) -> None:
+        encoded = encode_ast(app(S(), K()))
+        head = reduce_term(Apply(Atom("QH"), encoded))
+        tail = reduce_term(Apply(Atom("QT"), encoded))
+        kind = reduce_term(Apply(Atom("QC"), encoded))
+        self.assertEqual(head.term, TAG_S)
+        self.assertEqual(tail.term, TAG_K)
+        self.assertEqual(kind.term, TAG_APPLY)
+        self.assertEqual(reduce_term(Apply(Atom("QC"), TAG_S)).term, TAG_S)

@@ -24,6 +24,9 @@ class Abstraction:
     dl_gain: float
     discovery_occurrences: int = 0
     future_reuse: int = 0
+    g1_reuse: int = 0
+    natural_future_reuse: int = 0
+    heldout_reuse: int = 0
     execution_cost: int = 0
     helped: int = 0
     failed: int = 0
@@ -37,8 +40,12 @@ class Abstraction:
 
     @property
     def reuse_count(self) -> int:
-        """Transfer reuse only. Historical sightings are discovery_occurrences."""
-        return self.future_reuse
+        """Natural + held-out transfer only. G1-induced uses do not count."""
+        return self.natural_future_reuse + self.heldout_reuse
+
+    @property
+    def qualifies_for_discovery(self) -> bool:
+        return (self.natural_future_reuse + self.heldout_reuse) > 0
 
     def to_obj(self) -> dict:
         from core.term import to_obj
@@ -52,6 +59,9 @@ class Abstraction:
             "dl_gain": self.dl_gain,
             "discovery_occurrences": self.discovery_occurrences,
             "future_reuse": self.future_reuse,
+            "g1_reuse": self.g1_reuse,
+            "natural_future_reuse": self.natural_future_reuse,
+            "heldout_reuse": self.heldout_reuse,
             "execution_cost": self.execution_cost,
             "helped": self.helped,
             "failed": self.failed,
@@ -76,6 +86,9 @@ class Abstraction:
             dl_gain=float(obj.get("dl_gain", 0.0)),
             discovery_occurrences=int(hist),
             future_reuse=int(obj.get("future_reuse", 0)),
+            g1_reuse=int(obj.get("g1_reuse", 0)),
+            natural_future_reuse=int(obj.get("natural_future_reuse", 0)),
+            heldout_reuse=int(obj.get("heldout_reuse", 0)),
             execution_cost=int(obj.get("execution_cost", 0)),
             helped=int(obj.get("helped", 0)),
             failed=int(obj.get("failed", 0)),
@@ -199,23 +212,51 @@ class Library:
                 break
         return current
 
-    def transfer_hits(self, compressed: Term, tick: int) -> tuple[list[str], list[str]]:
-        """Count future reuse only. Returns (all post-discovery hits, first transfers)."""
+    def transfer_hits(
+        self,
+        compressed: Term,
+        tick: int,
+        *,
+        generator: str,
+        heldout: bool,
+        already: set[str],
+    ) -> tuple[list[str], list[str]]:
+        """Count reuse once per (macro, tick).
+
+        g1_reuse: host G1 generated something that names the macro.
+        natural_future_reuse: a later G0 computation compresses with the macro.
+        heldout_reuse: same, on a stream excluded from learning.
+
+        Only natural and held-out first hits qualify as DISCOVERY.
+        """
         hits: list[str] = []
-        first: list[str] = []
+        first_qualifying: list[str] = []
         for name in referenced_names(compressed):
+            if name in already:
+                continue
             item = self.items.get(name)
             if item is None or not item.active:
                 continue
             if tick <= item.discovery_tick:
                 continue
-            was = item.future_reuse
+            already.add(name)
             item.future_reuse += 1
             item.helped += 1
             hits.append(name)
-            if was == 0:
-                first.append(name)
-        return hits, first
+            if generator == "G1":
+                item.g1_reuse += 1
+                continue
+            if heldout:
+                was = item.heldout_reuse
+                item.heldout_reuse += 1
+                if was == 0:
+                    first_qualifying.append(name)
+            else:
+                was = item.natural_future_reuse
+                item.natural_future_reuse += 1
+                if was == 0:
+                    first_qualifying.append(name)
+        return hits, first_qualifying
 
     def to_obj(self) -> dict:
         return {

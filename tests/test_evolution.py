@@ -26,11 +26,11 @@ class TestEvolution(unittest.TestCase):
             )
         )
         state.library.next_serial = 2
-        # Manual add is not a promotion; use rollback API against snapshots.
-        state.version = 1
-        state.library_snapshots[1] = state.library.copy()
+        from cognition.library import Library
         from cognition.state import VersionRecord
 
+        state.version = 1
+        state.prev_library = Library()
         state.history.append(
             VersionRecord(version=1, tick=1, parent=0, reason="accept:A0001", library_ids=("A0001",))
         )
@@ -90,6 +90,30 @@ class TestEvolution(unittest.TestCase):
         first = state.library.active_items()[0]
         self.assertEqual(first.future_reuse, 0)
         self.assertGreaterEqual(first.discovery_occurrences, 4)
+
+    def test_g1_use_is_not_discovery(self) -> None:
+        from cognition.library import Abstraction
+
+        state = CognitiveState()
+        state.library.add(
+            Abstraction(
+                id="A0001",
+                definition=I_term(),
+                parents=(),
+                discovery_tick=0,
+                discovery_context="manual",
+                dl_gain=4.0,
+            )
+        )
+        state.library.next_serial = 2
+        state.search.mode = "g1"
+        kinds: set[str] = set()
+        for _ in range(6):
+            result = cognitive_step(state, Limits(retire_every=10_000, propose_every=10**9))
+            kinds.update(e.kind for e in result.events)
+        self.assertNotIn("DISCOVERY", kinds)
+        self.assertGreater(state.library.get("A0001").g1_reuse, 0)
+        self.assertEqual(state.library.get("A0001").natural_future_reuse, 0)
 
     def test_step_is_deterministic(self) -> None:
         limits = Limits(max_generated_size=7, retire_every=10_000)

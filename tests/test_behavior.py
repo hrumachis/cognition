@@ -5,6 +5,7 @@ import unittest
 from tests.helpers import K, S
 
 from cognition.behavior import observe_program
+from cognition.state import Archive
 from core.limits import Limits
 
 
@@ -19,3 +20,11 @@ class TestBehavior(unittest.TestCase):
     def test_s_needs_three_args(self) -> None:
         behaviors = observe_program(S(), lambda _n: None, Limits(), tick=1, generator="G0")
         self.assertTrue(any(b.steps > 0 for b in behaviors))
+
+    def test_duplicate_behaviors_are_dropped(self) -> None:
+        archive = Archive()
+        behaviors = observe_program(K(), lambda _n: None, Limits(), tick=1, generator="G0")
+        first = behaviors[-1]
+        self.assertTrue(archive.add_behavior(first, lookup=lambda _n: None))
+        self.assertFalse(archive.add_behavior(first, lookup=lambda _n: None))
+        self.assertEqual(len(archive.behaviors), 1)

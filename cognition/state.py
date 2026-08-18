@@ -147,6 +147,7 @@ class Archive:
         self.entries: dict[str, ArchiveEntry] = {}
         self.behaviors: list[Behavior] = []
         self.behavior_hashes: set[str] = set()
+        self.result_hashes: set[str] = set()
         self.subterm_counts: dict[str, int] = {}
         self.subterm_terms: dict[str, Term] = {}
         self.raw_size: int = 0
@@ -170,7 +171,7 @@ class Archive:
         return out
 
     def experience_terms(self) -> list[Term]:
-        """Computations and outcomes. Not raw unused candidate syntax."""
+        """Diagnostic corpus: applied computations plus outcomes."""
         out: list[Term] = []
         for beh in self.behaviors:
             if beh.steps <= 0:
@@ -179,6 +180,10 @@ class Archive:
             if beh.outcome != beh.applied:
                 out.append(beh.outcome)
         return out
+
+    def outcome_terms(self) -> list[Term]:
+        """Y only: observed results of computed behaviors. Primary transfer target."""
+        return [beh.outcome for beh in self.behaviors if beh.steps > 0]
 
     def unique_terms(self) -> list[Term]:
         return [e.term for e in self.entries.values()]
@@ -211,13 +216,20 @@ class Archive:
         self.raw_size += term_size(term)
         return True
 
-    def add_behavior(self, behavior: Behavior) -> bool:
-        h = content_hash(behavior.applied)
-        self.behaviors.append(behavior)
+    def add_behavior(self, behavior: Behavior, lookup=None) -> bool:
+        """Dedup by expanded applied term. Deterministic experiment: no replay weight."""
+        from core.term import expand_references
+
+        applied = behavior.applied
+        if lookup is not None:
+            applied = expand_references(behavior.applied, lookup)
+        h = content_hash(applied)
         if h in self.behavior_hashes:
             return False
+        self.behaviors.append(behavior)
         self.behavior_hashes.add(h)
         if behavior.steps > 0:
+            self.result_hashes.add(content_hash(behavior.outcome))
             self._count_subterms(behavior.applied, max_new=64)
             if behavior.outcome != behavior.applied:
                 self._count_subterms(behavior.outcome, max_new=64)
@@ -302,6 +314,8 @@ class CognitiveState:
     stats: Stats = field(default_factory=Stats)
     history: list[VersionRecord] = field(default_factory=list)
     library_snapshots: dict[int, Library] = field(default_factory=dict)
+    prev_library: Library | None = None
+    heldout: bool = False
 
     def __post_init__(self) -> None:
         if not self.history:

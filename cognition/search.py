@@ -24,7 +24,7 @@ class Search:
     def __init__(
         self,
         enumerator: SizeEnumerator | None = None,
-        mode: str = "compete",
+        mode: str = "g0",
     ) -> None:
         self.g0 = enumerator or SizeEnumerator()
         self.g1 = MacroInstantiator()
@@ -47,10 +47,15 @@ class Search:
         library = library or Library()
         has_macros = bool(library.active_items())
 
-        if self.mode == "g0" or not has_macros:
+        if self.mode == "g0":
             return self._from_g0(seen)
         if self.mode == "g1":
+            if not has_macros:
+                self.active = G1
+                return None, G1
             return self._from_g1(seen, library)
+        if not has_macros:
+            return self._from_g0(seen)
 
         prefer_g1 = self.turn % 2 == 1
         self.turn += 1
@@ -58,7 +63,11 @@ class Search:
             term, src = self._from_g1(seen, library)
             if term is not None:
                 return term, src
-        return self._from_g0(seen)
+            return self._from_g0(seen)
+        term, src = self._from_g0(seen)
+        if term is not None:
+            return term, src
+        return self._from_g1(seen, library)
 
     def _from_g0(self, seen: set[str]) -> tuple[Term | None, str]:
         term = self.g0.next_term(seen)
@@ -75,7 +84,13 @@ class Search:
             self.g1_emitted += 1
         return term, G1
 
-    def exhausted(self) -> bool:
+    def exhausted(self, library: Library | None = None) -> bool:
+        if self.mode == "g0":
+            return self.g0.exhausted()
+        if library is not None and library.active_items():
+            self.g1.sync(library)
+        if self.mode == "g1":
+            return self.g1.exhausted()
         return self.g0.exhausted() and self.g1.exhausted()
 
     def snapshot(self) -> dict:
@@ -94,7 +109,7 @@ class Search:
     @classmethod
     def restore(cls, data: dict, library: Library | None = None) -> "Search":
         g0_data = data.get("g0") or data.get("enumerator") or {}
-        search = cls(SizeEnumerator.restore(g0_data), mode=str(data.get("mode", "compete")))
+        search = cls(SizeEnumerator.restore(g0_data), mode=str(data.get("mode", "g0")))
         search.active = str(data.get("active", G0))
         search.turn = int(data.get("turn", 0))
         search.g0_emitted = int(data.get("g0_emitted", 0))

@@ -1,21 +1,35 @@
 """G0 vs G1(L_T) ablation under an equal future budget.
 
-Freeze the library and archive at tick T. Then explore `budget` more
-ticks with G0 only, and independently with G1 using the frozen library.
-Neither arm promotes new macros. That isolates whether accumulated
-names help future exploration.
+Training is G0 only. Then L_T is frozen and independent arms explore
+the future with no further macro learning.
+
+Arms:
+  G0              — continue the primitive enumerator
+  G1(real)        — instantiate the learned macros
+  G1(random)      — same G1 grammar, same-size random chunks
+  G1(shuffled)    — same definitions, names permuted
+  G1(empty)       — G1 grammar with no macros
+
+This asks whether the *learned content* helps, not just whether the
+G1 grammar finds things. A negative G1(real) vs G0 result means
+this handcrafted G1 schedule does not beat continuing G0 — not that
+abstractions cannot help search.
+
+Primary transfer quantity is DL(Y_future | L_T), not DL(L)+DL(Y|L).
 """
 
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+import random
+from dataclasses import dataclass, field
 
-from cognition.abstraction import total_dl
-from cognition.evolution import cognitive_step, count_proposals
+from cognition.abstraction import archive_dl
+from cognition.evolution import cognitive_step
+from cognition.library import Library
 from cognition.state import CognitiveState
 from core.limits import Limits
-from core.term import term_size
+from core.term import Apply, Atom, Term, term_size
 from storage.objects import content_hash
 
 
@@ -23,15 +37,20 @@ from storage.objects import content_hash
 class ArmResult:
     name: str
     ticks: int
-    novel_behaviors: int
+    candidates: int
+    novel_applied: int
+    novel_normal_forms: int
+    novel_pairs: int
+    novel_classes: int
     novel_computed: int
     novel_nontrivial: int
     reduction_steps: int
-    dl_raw: int
-    dl_encoded: int
-    transfer_reuse: int
+    dl_y: int
+    dl_y_given_l: int
+    g1_reuse: int
+    natural_future_reuse: int
+    heldout_reuse: int
     proposals_evaluated: int
-    candidates: int
 
 
 @dataclass
@@ -39,16 +58,51 @@ class AblationReport:
     freeze_tick: int
     budget: int
     macros_at_freeze: int
-    g0: ArmResult
-    g1: ArmResult
+    arms: dict[str, ArmResult] = field(default_factory=dict)
 
 
 def run_warmup(ticks: int, limits: Limits, seed: int = 0) -> CognitiveState:
     state = CognitiveState(seed=seed)
+    state.search.mode = "g0"
     state.search.enumerator.max_size = limits.max_generated_size
     for _ in range(ticks):
         cognitive_step(state, limits)
     return state
+
+
+def _random_sk_term(size: int, rng: random.Random) -> Term:
+    if size <= 1:
+        return Atom(rng.choice(("S", "K")))
+    if size % 2 == 0:
+        size -= 1
+    if size < 3:
+        return Atom(rng.choice(("S", "K")))
+    left = rng.randrange(1, size, 2)
+    right = size - 1 - left
+    if right < 1:
+        return Atom(rng.choice(("S", "K")))
+    return Apply(_random_sk_term(left, rng), _random_sk_term(right, rng))
+
+
+def library_random_matched(library: Library, seed: int) -> Library:
+    rng = random.Random(seed)
+    trial = library.copy()
+    for item in trial.active_items():
+        item.definition = _random_sk_term(item.definition_size, rng)
+        item.parents = ()
+    return trial
+
+
+def library_shuffled(library: Library, seed: int) -> Library:
+    rng = random.Random(seed)
+    trial = library.copy()
+    items = trial.active_items()
+    defs = [a.definition for a in items]
+    rng.shuffle(defs)
+    for item, defn in zip(items, defs):
+        item.definition = defn
+        item.parents = trial.parents_of(defn)
+    return trial
 
 
 def run_arm(
@@ -56,12 +110,26 @@ def run_arm(
     mode: str,
     budget: int,
     limits: Limits,
+    *,
+    library_override: Library | None = None,
+    label: str | None = None,
 ) -> ArmResult:
     state = copy.deepcopy(frozen)
     state.search.mode = mode
-    freeze_outcomes = set(frozen.archive.behavior_hashes)
-    freeze_outcome_nf = {content_hash(b.outcome) for b in frozen.archive.behaviors}
-    reuse_before = sum(a.future_reuse for a in frozen.library.active_items())
+    state.heldout = True
+    if library_override is not None:
+        state.library = library_override.copy()
+
+    freeze_applied = set(frozen.archive.behavior_hashes)
+    freeze_nf = {content_hash(b.outcome) for b in frozen.archive.behaviors}
+    freeze_pairs = {
+        (content_hash(b.applied), content_hash(b.outcome)) for b in frozen.archive.behaviors
+    }
+    freeze_classes = {b.behavior_class for b in frozen.archive.behaviors}
+    same_library = library_override is None
+    g1_before = sum(a.g1_reuse for a in frozen.library.active_items())
+    nat_before = sum(a.natural_future_reuse for a in frozen.library.active_items())
+    hold_before = sum(a.heldout_reuse for a in frozen.library.active_items())
     steps_before = state.stats.total_reduction_steps
 
     frozen_limits = Limits(
@@ -79,37 +147,58 @@ def run_arm(
     emitted = 0
     for _ in range(budget):
         result = cognitive_step(state, frozen_limits, allow_promote=False)
-        if not result.display.get("exhausted"):
-            emitted += 1
+        if result.display.get("exhausted"):
+            if state.search.exhausted(state.library):
+                break
+            continue
+        emitted += 1
 
     new_behs = [b for b in state.archive.behaviors if b.tick > frozen.tick]
-    novel_applied = {content_hash(b.applied) for b in new_behs} - freeze_outcomes
-    novel_nf = {content_hash(b.outcome) for b in new_behs} - freeze_outcome_nf
-    novel_computed = [b for b in new_behs if b.computed and content_hash(b.applied) in novel_applied]
+    novel_applied = {content_hash(b.applied) for b in new_behs} - freeze_applied
+    novel_nf = {content_hash(b.outcome) for b in new_behs} - freeze_nf
+    novel_pairs = {
+        (content_hash(b.applied), content_hash(b.outcome)) for b in new_behs
+    } - freeze_pairs
+    novel_classes = {b.behavior_class for b in new_behs} - freeze_classes
+    novel_computed = [
+        b for b in new_behs if b.computed and content_hash(b.applied) in novel_applied
+    ]
     novel_nontrivial = [b for b in novel_computed if b.nontrivial]
 
-    new_experience = [
-        t
-        for b in new_behs
-        if b.steps > 0
-        for t in ((b.applied, b.outcome) if b.outcome != b.applied else (b.applied,))
-    ]
-    raw = sum(term_size(t) for t in new_experience) or 0
-    encoded = total_dl(new_experience, frozen.library) if new_experience else 0
-    reuse_after = sum(a.future_reuse for a in state.library.active_items())
+    outcomes = [b.outcome for b in new_behs if b.steps > 0]
+    dl_y = sum(term_size(t) for t in outcomes)
+    # Frozen L_T already paid for. Future-transfer question is DL(Y|L_T).
+    dl_y_l = archive_dl(outcomes, frozen.library) if outcomes else 0
 
     return ArmResult(
-        name=mode,
+        name=label or mode,
         ticks=state.tick - frozen.tick,
-        novel_behaviors=len(novel_applied | novel_nf),
+        candidates=emitted,
+        novel_applied=len(novel_applied),
+        novel_normal_forms=len(novel_nf),
+        novel_pairs=len(novel_pairs),
+        novel_classes=len(novel_classes),
         novel_computed=len(novel_computed),
         novel_nontrivial=len(novel_nontrivial),
         reduction_steps=state.stats.total_reduction_steps - steps_before,
-        dl_raw=raw,
-        dl_encoded=encoded,
-        transfer_reuse=reuse_after - reuse_before,
-        proposals_evaluated=count_proposals(state, limits),
-        candidates=emitted,
+        dl_y=dl_y,
+        dl_y_given_l=dl_y_l,
+        g1_reuse=(
+            sum(a.g1_reuse for a in state.library.active_items()) - g1_before
+            if same_library
+            else sum(a.g1_reuse for a in state.library.active_items())
+        ),
+        natural_future_reuse=(
+            sum(a.natural_future_reuse for a in state.library.active_items()) - nat_before
+            if same_library
+            else 0
+        ),
+        heldout_reuse=(
+            sum(a.heldout_reuse for a in state.library.active_items()) - hold_before
+            if same_library
+            else 0
+        ),
+        proposals_evaluated=0,
     )
 
 
@@ -123,35 +212,78 @@ def run_ablation(
     limits = limits or Limits()
     if frozen is None:
         frozen = run_warmup(freeze_tick, limits, seed=seed)
-    g0 = run_arm(frozen, "g0", budget, limits)
-    g1 = run_arm(frozen, "g1", budget, limits)
+    else:
+        # Callers may have used compete. The clean experiment is G0-trained.
+        frozen.search.mode = "g0"
+
+    arms = {
+        "g0": run_arm(frozen, "g0", budget, limits, label="G0"),
+        "g1": run_arm(frozen, "g1", budget, limits, label="G1(real)"),
+        "g1_random": run_arm(
+            frozen,
+            "g1",
+            budget,
+            limits,
+            library_override=library_random_matched(frozen.library, seed + 1),
+            label="G1(random)",
+        ),
+        "g1_shuffled": run_arm(
+            frozen,
+            "g1",
+            budget,
+            limits,
+            library_override=library_shuffled(frozen.library, seed + 2),
+            label="G1(shuffled)",
+        ),
+        "g1_empty": run_arm(
+            frozen,
+            "g1",
+            budget,
+            limits,
+            library_override=Library(),
+            label="G1(empty)",
+        ),
+    }
     return AblationReport(
         freeze_tick=frozen.tick,
         budget=budget,
         macros_at_freeze=len(frozen.library.active_items()),
-        g0=g0,
-        g1=g1,
+        arms=arms,
     )
 
 
 def format_report(report: AblationReport) -> str:
+    order = ["g0", "g1", "g1_random", "g1_shuffled", "g1_empty"]
+    arms = [report.arms[k] for k in order if k in report.arms]
+    headers = [a.name for a in arms]
+    width = 14
     lines = [
-        f"ablation freeze_tick={report.freeze_tick} budget={report.budget} macros={report.macros_at_freeze}",
+        f"ablation freeze_tick={report.freeze_tick} budget={report.budget} "
+        f"macros={report.macros_at_freeze}  (training=G0 only, learning frozen)",
         "",
-        f"{'metric':<28} {'G0':>10} {'G1(L_T)':>10}",
-        "-" * 50,
+        "This compares a handcrafted G1 grammar under content controls.",
+        "A G1(real) < G0 result means this G1 schedule lost, not that abstractions cannot help.",
+        "",
+        f"{'metric':<24}" + "".join(f"{h:>{width}}" for h in headers),
+        "-" * (24 + width * len(headers)),
     ]
     rows = [
-        ("candidates", report.g0.candidates, report.g1.candidates),
-        ("novel behaviors", report.g0.novel_behaviors, report.g1.novel_behaviors),
-        ("novel computed", report.g0.novel_computed, report.g1.novel_computed),
-        ("novel nontrivial", report.g0.novel_nontrivial, report.g1.novel_nontrivial),
-        ("reduction steps", report.g0.reduction_steps, report.g1.reduction_steps),
-        ("new-behavior DL raw", report.g0.dl_raw, report.g1.dl_raw),
-        ("new-behavior DL encoded", report.g0.dl_encoded, report.g1.dl_encoded),
-        ("transfer reuse", report.g0.transfer_reuse, report.g1.transfer_reuse),
-        ("proposals evaluated", report.g0.proposals_evaluated, report.g1.proposals_evaluated),
+        ("candidates", "candidates"),
+        ("novel applied", "novel_applied"),
+        ("novel normal forms", "novel_normal_forms"),
+        ("novel input→output", "novel_pairs"),
+        ("novel classes", "novel_classes"),
+        ("novel computed", "novel_computed"),
+        ("novel nontrivial", "novel_nontrivial"),
+        ("reduction steps", "reduction_steps"),
+        ("DL(Y_future)", "dl_y"),
+        ("DL(Y_future|L_T)", "dl_y_given_l"),
+        ("g1_reuse", "g1_reuse"),
+        ("natural reuse", "natural_future_reuse"),
+        ("heldout reuse", "heldout_reuse"),
+        ("proposals evaluated", "proposals_evaluated"),
     ]
-    for name, a, b in rows:
-        lines.append(f"{name:<28} {a:>10} {b:>10}")
+    for label, attr in rows:
+        cells = "".join(f"{getattr(a, attr):>{width}}" for a in arms)
+        lines.append(f"{label:<24}{cells}")
     return "\n".join(lines)

@@ -59,14 +59,41 @@ class TestAbstraction(unittest.TestCase):
             )
         )
         compressed = lib.compress(I_term())
-        hits, first = lib.transfer_hits(compressed, tick=10)
+        hits, first = lib.transfer_hits(
+            compressed, tick=10, generator="G0", heldout=False, already=set()
+        )
         self.assertEqual(hits, [])
-        self.assertEqual(lib.get(name).future_reuse, 0)
+        self.assertEqual(lib.get(name).natural_future_reuse, 0)
         self.assertEqual(lib.get(name).discovery_occurrences, 5)
-        hits, first = lib.transfer_hits(compressed, tick=11)
+        hits, first = lib.transfer_hits(
+            compressed, tick=11, generator="G0", heldout=False, already=set()
+        )
         self.assertEqual(hits, [name])
         self.assertEqual(first, [name])
-        self.assertEqual(lib.get(name).future_reuse, 1)
+        self.assertEqual(lib.get(name).natural_future_reuse, 1)
+
+    def test_g1_reuse_does_not_qualify_as_discovery(self) -> None:
+        lib = Library()
+        name = lib.allocate_id()
+        lib.add(
+            Abstraction(
+                id=name,
+                definition=app(S(), K()),
+                parents=(),
+                discovery_tick=1,
+                discovery_context="test",
+                dl_gain=2.0,
+            )
+        )
+        compressed = lib.compress(I_term())
+        hits, first = lib.transfer_hits(
+            compressed, tick=5, generator="G1", heldout=False, already=set()
+        )
+        self.assertEqual(hits, [name])
+        self.assertEqual(first, [])
+        self.assertEqual(lib.get(name).g1_reuse, 1)
+        self.assertEqual(lib.get(name).natural_future_reuse, 0)
+        self.assertFalse(lib.get(name).qualifies_for_discovery)
 
     def test_cannot_retire_parent_of_active_child(self) -> None:
         lib = Library()

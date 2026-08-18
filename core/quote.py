@@ -4,8 +4,15 @@ Quote is a kernel constructor: the reducer does not enter it.
 encode_ast / decode_ast turn a term into a stuck SK-like tree of tags
 so syntax can be handed to a program as data.
 
-Inductive bias: quotation is a host substrate feature, not something
-the learner invented. Without it, a program cannot see its own AST.
+Kernel operations (reducer, not G0 alphabet):
+  U [M] → M
+  QH (QA f x) → f
+  QT (QA f x) → x
+  QC <encoding> → QS | QK | QA | QR | QQ
+
+Inductive bias: quotation and these destructors are host substrate,
+not something the learner invented. Without them a program cannot
+inspect Apply(f, x) as syntax.
 """
 
 from __future__ import annotations

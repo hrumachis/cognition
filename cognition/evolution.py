@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from cognition.abstraction import propose, total_dl
+from cognition.abstraction import archive_dl, propose, total_dl
 from cognition.behavior import (
     classify_definition,
     observe_program,
@@ -59,25 +59,18 @@ def cognitive_step(
             _maybe_retire(state, limits, events)
         return StepResult(events, display)
 
+    # Prequential: each predeclared probe is predicted before it is reduced.
     behaviors = observe_program(
         candidate,
         state.library.lookup,
         limits,
         state.tick,
         generator,
+        predictor=state.predictor,
+        library=state.library,
     )
     primary = max(behaviors, key=lambda b: (b.steps, b.computed, -len(b.args)))
-
-    pred_term, pred_class = state.predictor.predict(primary.applied, state.library)
-    pred_status = state.predictor.observe(
-        primary.applied,
-        primary.outcome,
-        primary.status,
-        primary.steps,
-        state.library,
-        predicted=pred_term,
-        predicted_class=pred_class,
-    )
+    pred_status = "prequential"
 
     is_new = state.archive.add(
         term=candidate,
@@ -89,28 +82,36 @@ def cognitive_step(
         generator=generator,
     )
     for beh in behaviors:
-        state.archive.add_behavior(beh)
+        added = state.archive.add_behavior(beh, lookup=state.library.lookup)
+        if added:
+            state.stats.unique_behaviors += 1
+            if beh.computed:
+                state.stats.computed_behaviors += 1
+    state.stats.unique_results = len(state.archive.result_hashes)
 
     state.stats.terms_executed += 1
     state.stats.total_reduction_steps += sum(b.steps for b in behaviors)
     state.stats.unique_terms = len(state.archive)
-    state.stats.unique_behaviors = len(state.archive.behavior_hashes)
-    state.stats.computed_behaviors = sum(1 for b in state.archive.behaviors if b.computed)
-    state.stats.unique_results = len(
-        {content_hash(b.outcome) for b in state.archive.behaviors if b.computed}
-    )
 
+    already: set[str] = set()
     transfer_hits: list[str] = []
-    first_transfers: list[str] = []
+    first_by_name: dict[str, Any] = {}
     for beh in behaviors:
         if beh.steps <= 0:
             continue
         compressed = state.library.compress(beh.applied)
-        hits, first = state.library.transfer_hits(compressed, state.tick)
+        hits, first = state.library.transfer_hits(
+            compressed,
+            state.tick,
+            generator=generator,
+            heldout=state.heldout,
+            already=already,
+        )
         transfer_hits.extend(hits)
-        first_transfers.extend(first)
+        for name in first:
+            first_by_name[name] = beh
 
-    for name in dict.fromkeys(first_transfers):
+    for name, beh in first_by_name.items():
         item = state.library.get(name)
         if item is None:
             continue
@@ -119,10 +120,13 @@ def cognitive_step(
                 "DISCOVERY",
                 {
                     "id": name,
-                    "future_reuse": item.future_reuse,
-                    "context": pretty_context(primary.args),
-                    "outcome": pretty(primary.outcome),
-                    "note": "subsequent utility: first post-acceptance transfer",
+                    "natural_future_reuse": item.natural_future_reuse,
+                    "heldout_reuse": item.heldout_reuse,
+                    "g1_reuse": item.g1_reuse,
+                    "context": pretty_context(beh.args),
+                    "outcome": pretty(beh.outcome),
+                    "applied": pretty(beh.applied),
+                    "note": "subsequent utility on a G0/held-out computation",
                 },
             )
         )
@@ -146,7 +150,6 @@ def cognitive_step(
                 "behavior_class": primary.behavior_class,
                 "context": pretty_context(primary.args),
                 "prediction": pred_status,
-                "predicted_class": pred_class,
                 "generator": generator,
                 "transferred": transfer_hits,
                 "new": is_new,
@@ -272,6 +275,7 @@ def _promote_macro(
         )
         return
 
+    state.prev_library = previous
     state.library = candidate_lib
     state.version += 1
     state.stats.promotions += 1
@@ -288,7 +292,8 @@ def _promote_macro(
             library_ids=state.library.active_names(),
         )
     )
-    state.library_snapshots[state.version] = state.library.copy()
+    # One rollback snapshot only. Version 0 stays for bootstrap restore.
+    state.library_snapshots = {0: state.library_snapshots.get(0, previous)}
 
     events.append(
         StepEvent(
@@ -300,6 +305,9 @@ def _promote_macro(
                 "historical_occurrences": occurrences,
                 "past_dl_gain": int(gain),
                 "future_reuse": 0,
+                "g1_reuse": 0,
+                "natural_future_reuse": 0,
+                "heldout_reuse": 0,
                 "behavior_class": bclass,
                 "definition_size": term_size(definition),
                 "parents": list(abstr.parents),
@@ -337,11 +345,18 @@ def rollback(state: CognitiveState, reason: str) -> bool:
     if state.version <= 0:
         return False
     current = state.history[-1]
-    parent_id = current.parent
-    if parent_id is None or parent_id not in state.library_snapshots:
+    restored = None
+    if state.prev_library is not None:
+        restored = state.prev_library.copy()
+    else:
+        parent_id = current.parent
+        if parent_id is not None and parent_id in state.library_snapshots:
+            restored = state.library_snapshots[parent_id].copy()
+    if restored is None:
         return False
-    state.library = state.library_snapshots[parent_id].copy()
-    state.version = parent_id
+    state.library = restored
+    state.prev_library = None
+    state.version = current.parent if current.parent is not None else 0
     state.stats.rollbacks += 1
     state.history.append(
         current.__class__(
@@ -370,9 +385,12 @@ def _maybe_retire(
     eligible = [a for a in active if state.library.can_retire(a.id)]
     if not eligible:
         return
-    candidate = sorted(eligible, key=lambda a: (a.future_reuse, a.discovery_tick, a.id))[0]
-    if candidate.future_reuse > 0 and (state.tick - candidate.discovery_tick) < limits.retire_every:
+    candidate = sorted(
+        eligible, key=lambda a: (a.reuse_count, a.discovery_tick, a.id)
+    )[0]
+    if candidate.reuse_count > 0 and (state.tick - candidate.discovery_tick) < limits.retire_every:
         return
+    previous = state.library.copy()
     trial = state.library.copy()
     if not trial.retire(candidate.id):
         return
@@ -380,11 +398,12 @@ def _maybe_retire(
     new_dl = total_dl(state.archive.experience_terms(), trial)
     if new_dl < old_dl:
         parent = state.version
+        state.prev_library = previous
         state.library = trial
         state.version += 1
         state.stats.abstractions_retired += 1
         state.stats.promotions += 1
-        state.library_snapshots[state.version] = state.library.copy()
+        state.library_snapshots = {0: state.library_snapshots.get(0, previous)}
         state.history.append(
             state.history[-1].__class__(
                 version=state.version,
@@ -408,15 +427,21 @@ def _maybe_retire(
 
 
 def library_status_payload(state: CognitiveState) -> dict[str, Any]:
-    experience = state.archive.experience_terms()
-    raw = sum(term_size(t) for t in experience) or 1
-    encoded = total_dl(experience, state.library)
+    outcomes = state.archive.outcome_terms()
+    diagnostic = state.archive.experience_terms()
+    outcome_raw = sum(term_size(t) for t in outcomes) or 1
+    outcome_given_l = archive_dl(outcomes, state.library) if outcomes else 1
+    diag_raw = sum(term_size(t) for t in diagnostic) or 1
+    diag_enc = total_dl(diagnostic, state.library)
     return {
         "abstractions": len(state.library.items),
         "active": len(state.library.active_items()),
-        "archive_raw_size": raw,
-        "encoded_size": encoded,
-        "compression": round(raw / max(encoded, 1), 4),
+        "outcome_raw": outcome_raw,
+        "outcome_given_l": outcome_given_l,
+        "outcome_compression": round(outcome_raw / max(outcome_given_l, 1), 4),
+        "archive_raw_size": diag_raw,
+        "encoded_size": diag_enc,
+        "diagnostic_compression": round(diag_raw / max(diag_enc, 1), 4),
         "max_depth": state.library.max_depth(),
         "version": state.version,
         "behaviors": len(state.archive.behaviors),

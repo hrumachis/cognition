@@ -34,6 +34,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--ablate", action="store_true", help="run G0 vs G1(L_T) ablation and exit")
     p.add_argument("--freeze-tick", type=int, default=150, help="ablation freeze tick")
     p.add_argument("--budget", type=int, default=80, help="ablation ticks per arm")
+    p.add_argument("--mode", choices=("g0", "g1", "compete"), default="g0", help="live generator mode")
     return p.parse_args(argv)
 
 
@@ -64,9 +65,9 @@ def print_status(state: CognitiveState) -> None:
     print(f"max abstraction depth: {payload['max_depth']}")
     print(f"archive unique: {len(state.archive)}")
     print(f"behaviors: {payload['behaviors']} computed={payload['computed']}")
-    print(f"behavior DL raw: {payload['archive_raw_size']}")
-    print(f"encoded size: {payload['encoded_size']}")
-    print(f"compression: {payload['compression']:.2f}x")
+    print(f"DL(Y): {payload['outcome_raw']}")
+    print(f"DL(Y|L): {payload['outcome_given_l']}  ({payload['outcome_compression']:.2f}x, primary)")
+    print(f"diagnostic DL(X,Y)+DL(L): {payload['encoded_size']} / {payload['archive_raw_size']} ({payload['diagnostic_compression']:.2f}x)")
     print(f"terms executed: {stats.terms_executed}")
     print(f"average reduction steps: {avg_steps:.2f}")
     print(f"macros accepted: {stats.abstractions_accepted}")
@@ -89,7 +90,8 @@ def print_status(state: CognitiveState) -> None:
         print(
             f"  {item.id} := {item.definition_size} nodes "
             f"gain={item.dl_gain:.1f} hist={item.discovery_occurrences} "
-            f"future={item.future_reuse} class={item.behavior_class} "
+            f"g1={item.g1_reuse} natural={item.natural_future_reuse} "
+            f"heldout={item.heldout_reuse} class={item.behavior_class} "
             f"depth={state.library.depth_of(item.id)}"
         )
 
@@ -152,7 +154,7 @@ def render_events(
             f"lib={display.get('library_size')} "
             f"beh={payload['behaviors']} "
             f"abs={payload['active']} "
-            f"comp={payload['compression']:.2f}x"
+            f"Y|L={payload['outcome_compression']:.2f}x"
         )
 
 
@@ -179,8 +181,9 @@ def _print_discovery(events: list[StepEvent], tick: int) -> None:
         p = ev.payload
         print()
         print(f"[tick {_fmt_tick(tick)}] DISCOVERY {p['id']}")
-        print(f"subsequent utility: future reuse {p['future_reuse']}")
+        print(f"subsequent utility: natural={p.get('natural_future_reuse')} heldout={p.get('heldout_reuse')} g1={p.get('g1_reuse')}")
         print(f"context: {p.get('context')}")
+        print(f"applied: {p.get('applied')}")
         print(f"outcome: {p.get('outcome')}")
         print()
 
@@ -208,6 +211,7 @@ def run_session(
     reset: bool = False,
     seed: int = 0,
     report: bool = True,
+    mode: str = "g0",
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
@@ -218,6 +222,8 @@ def run_session(
     log = EventLog(state_dir / "events.jsonl")
     state = load_or_init(store, seed)
     state.search.enumerator.max_size = limits.max_generated_size
+    if mode:
+        state.search.mode = mode
 
     if report:
         if state.tick == 0:
@@ -239,6 +245,10 @@ def run_session(
                 render_events(result.events, result.display, verbose, state)
                 sys.stdout.flush()
             ran += 1
+            if result.display.get("exhausted") and state.search.exhausted(state.library):
+                if report:
+                    print(f"[tick {_fmt_tick(state.tick)}] both generators exhausted — stopping")
+                break
             if state.tick % limits.checkpoint_every == 0:
                 store.save(state, limits)
                 if report and verbose:
@@ -249,9 +259,8 @@ def run_session(
                 print(f"[tick {_fmt_tick(state.tick)}] LIBRARY")
                 print(f"abstractions: {payload['abstractions']}")
                 print(f"active: {payload['active']}")
-                print(f"behavior DL raw: {payload['archive_raw_size']}")
-                print(f"encoded size: {payload['encoded_size']}")
-                print(f"compression: {payload['compression']:.2f}x")
+                print(f"DL(Y|L): {payload['outcome_given_l']} / {payload['outcome_raw']}")
+                print(f"diagnostic two-part: {payload['encoded_size']} / {payload['archive_raw_size']}")
                 print()
     except KeyboardInterrupt:
         if report:
@@ -297,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         reset=args.reset,
         seed=args.seed,
         report=True,
+        mode=args.mode,
     )
     return 0
 

@@ -150,56 +150,65 @@ ARITY2: tuple[tuple[Term, ...], ...] = (
 ARITY3: tuple[tuple[Term, ...], ...] = ((_PROBE_S, _PROBE_K, _PROBE_S),)
 
 
+# Predeclared probe order. Early-stop is allowed after a group, but each
+# probe in a group is predicted before it is executed.
+PROBE_GROUPS: tuple[tuple[tuple[Term, ...], ...], ...] = (
+    ((),),
+    ARITY1,
+    ARITY2,
+    ARITY3,
+)
+
+
 def observe_program(
     program: Term,
     lookup,
     limits: Limits,
     tick: int,
     generator: str,
+    predictor=None,
+    library=None,
 ) -> list[Behavior]:
-    """Reduce the program, then apply probes until computation appears."""
+    """Prequential probes: predict → execute → score → learn, per context."""
     expanded = expand_references(program, lookup)
     observed: list[Behavior] = []
 
-    def record(args: tuple[Term, ...], applied: Term, result) -> Behavior:
-        bclass = classify_outcome(applied, result.term, result.status, result.steps)
-        beh = Behavior(
-            program=program,
-            args=args,
-            applied=applied,
-            outcome=result.term,
-            status=result.status,
-            steps=result.steps,
-            tick=tick,
-            behavior_class=bclass,
-            generator=generator,
-        )
-        observed.append(beh)
-        return beh
-
-    bare = reduce_term(expanded, lookup=lookup, limits=limits)
-    record((), expanded, bare)
-    if bare.steps > 0 or bare.status != "NORMAL":
-        return observed
-
-    computed = False
-    for args in ARITY1:
-        result = reduce_term(apply_args(expanded, args), lookup=lookup, limits=limits)
-        beh = record(args, apply_args(expanded, args), result)
-        computed = computed or beh.computed
-    if computed:
-        return observed
-
-    for args in ARITY2:
-        result = reduce_term(apply_args(expanded, args), lookup=lookup, limits=limits)
-        beh = record(args, apply_args(expanded, args), result)
-        computed = computed or beh.computed
-    if computed:
-        return observed
-
-    for args in ARITY3:
-        result = reduce_term(apply_args(expanded, args), lookup=lookup, limits=limits)
-        record(args, apply_args(expanded, args), result)
+    for group in PROBE_GROUPS:
+        group_computed = False
+        for args in group:
+            applied = apply_args(expanded, args) if args else expanded
+            pred_term = pred_class = None
+            if predictor is not None:
+                pred_term, pred_class = predictor.predict(applied, library)
+            result = reduce_term(applied, lookup=lookup, limits=limits)
+            if predictor is not None:
+                predictor.observe(
+                    applied,
+                    result.term,
+                    result.status,
+                    result.steps,
+                    library,
+                    predicted=pred_term,
+                    predicted_class=pred_class,
+                )
+            bclass = classify_outcome(applied, result.term, result.status, result.steps)
+            beh = Behavior(
+                program=program,
+                args=args,
+                applied=applied,
+                outcome=result.term,
+                status=result.status,
+                steps=result.steps,
+                tick=tick,
+                behavior_class=bclass,
+                generator=generator,
+            )
+            observed.append(beh)
+            group_computed = group_computed or beh.computed
+        if group == ((),) and (observed[0].steps > 0 or observed[0].status != "NORMAL"):
+            break
+        if group != ((),) and group_computed:
+            break
     return observed
 
 

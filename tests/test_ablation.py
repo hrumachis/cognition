@@ -23,6 +23,7 @@ class TestAblation(unittest.TestCase):
         for _ in range(80):
             cognitive_step(frozen, limits)
 
+        frozen.search.mode = "g0"
         report = run_ablation(
             freeze_tick=80,
             budget=25,
@@ -30,9 +31,11 @@ class TestAblation(unittest.TestCase):
             frozen=frozen,
         )
         self.assertEqual(report.budget, 25)
-        self.assertEqual(report.g0.ticks, 25)
-        self.assertEqual(report.g1.ticks, 25)
-        self.assertGreater(report.g0.candidates, 0)
+        self.assertEqual(report.arms["g0"].ticks, 25)
+        self.assertGreater(report.arms["g0"].candidates, 0)
+        self.assertEqual(report.arms["g0"].proposals_evaluated, 0)
+        self.assertIn("g1_random", report.arms)
+        self.assertIn("g1_shuffled", report.arms)
+        self.assertIn("g1_empty", report.arms)
         if report.macros_at_freeze > 0:
-            self.assertGreaterEqual(report.g1.candidates, 1)
-            self.assertGreaterEqual(report.g1.transfer_reuse, 0)
+            self.assertGreaterEqual(report.arms["g1"].candidates, 1)
