@@ -65,9 +65,10 @@ No install, no API keys, no Docker, no models.
 ```bash
 python main.py --run-id pilot-P --reset --ticks 1000 --v3-prior
 python main.py --status --run-id pilot-P
-python main.py --official --reset --train-only --run-id official-P
-python main.py --official --reset --train-only --run-id official-E --exact-only
-python main.py --run-id official-P --official --confirm --controls 20
+python -u main.py --official --reset --train-only --run-id official-P --cpu-core 2
+python -u main.py --official --reset --train-only --run-id official-E --exact-only --cpu-core 3
+python main.py --validate-pair official-P official-E
+python -u main.py --run-id official-P --official --confirm --controls 20 --cpu-core 2
 ```
 
 Tests:

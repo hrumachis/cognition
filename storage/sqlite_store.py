@@ -210,6 +210,15 @@ class SqliteStateStore:
         state.run_commit = str(meta.get("run_commit", "") or "")
         state.run_config_hash = str(meta.get("run_config_hash", "") or "")
         state.run_id = str(meta.get("run_id", "") or "")
+        state.run_source_hash = str(meta.get("run_source_hash", "") or "")
+        raw_dirty_paths = meta.get("run_dirty_paths")
+        if raw_dirty_paths:
+            try:
+                loaded_paths = json.loads(raw_dirty_paths)
+                if isinstance(loaded_paths, list):
+                    state.run_dirty_paths = [str(p) for p in loaded_paths]
+            except json.JSONDecodeError:
+                state.run_dirty_paths = []
         raw_cfg = meta.get("run_config")
         if raw_cfg:
             try:
@@ -469,6 +478,8 @@ class SqliteStateStore:
             "run_config_hash": state.run_config_hash,
             "run_config": json.dumps(state.run_config or {}, sort_keys=True),
             "run_id": state.run_id,
+            "run_source_hash": state.run_source_hash,
+            "run_dirty_paths": json.dumps(list(state.run_dirty_paths), sort_keys=True),
             "dirty_at_start": (
                 "" if state.dirty_at_start is None else ("1" if state.dirty_at_start else "0")
             ),
@@ -480,7 +491,7 @@ class SqliteStateStore:
             pairs["limits"] = json.dumps(state.run_config or {}, sort_keys=True)
         elif limits is not None:
             prov = collect_provenance(limits, state.seed)
-            pairs["source_commit"] = prov.commit
+            pairs["source_commit"] = prov.git_head
             pairs["dirty"] = "1" if prov.dirty else "0"
             pairs["config_hash"] = prov.config_hash
             pairs["limits"] = json.dumps(prov.config, sort_keys=True)
@@ -496,6 +507,8 @@ class SqliteStateStore:
             "backend": "sqlite",
             "database": "state.sqlite",
             "source_commit": state.run_commit,
+            "git_head": state.run_commit,
+            "source_hash": state.run_source_hash,
             "protocol": PROTOCOL_VERSION,
             "dirty_at_start": state.dirty_at_start,
             "config_hash": state.run_config_hash,

@@ -46,10 +46,12 @@ def export_snapshot(
     )
     commit = state.run_commit
     config_hash = state.run_config_hash
+    source_hash = state.run_source_hash
     if (not commit or not config_hash) and limits is not None:
         prov = collect_provenance(limits, state.seed)
-        commit = commit or prov.commit
+        commit = commit or prov.git_head
         config_hash = config_hash or prov.config_hash
+        source_hash = source_hash or prov.source_hash
         if not config:
             config = dict(prov.config)
 
@@ -65,6 +67,8 @@ def export_snapshot(
         "run_id": state.run_id,
         "source_commit": commit,
         "run_commit": commit,
+        "git_head": commit,
+        "source_hash": source_hash,
         "run_config_hash": config_hash,
         "dirty_at_start": state.dirty_at_start,
         "seed": state.seed,
@@ -83,7 +87,10 @@ def export_snapshot(
         encoding="utf-8",
     )
 
-    _write_csv(summary / "meta.csv", [_meta_row(state, commit, config_hash, notes, protocol=protocol)])
+    _write_csv(
+        summary / "meta.csv",
+        [_meta_row(state, commit, config_hash, notes, protocol=protocol, source_hash=source_hash)],
+    )
     _write_csv(summary / "abstractions.csv", _abstraction_rows(state))
     _write_csv(summary / "probation.csv", _live_probation_rows(state))
     _write_csv(summary / "probation_trials.csv", _trial_rows(state))
@@ -161,12 +168,15 @@ def _meta_row(
     notes: str,
     *,
     protocol: str = PROTOCOL_VERSION,
+    source_hash: str = "",
 ) -> dict:
     return {
         "protocol": protocol,
         "tick": state.tick,
         "cognitive_version": state.version,
         "source_commit": commit,
+        "git_head": commit,
+        "source_hash": source_hash or state.run_source_hash,
         "dirty_at_start": state.dirty_at_start,
         "seed": state.seed,
         "config_hash": config_hash,

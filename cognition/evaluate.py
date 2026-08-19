@@ -139,7 +139,7 @@ def evaluate_future(
     _score_frozen(pred_frozen, new_behs, frozen.library)
     return EvalReport(
         protocol=PROTOCOL_VERSION,
-        source_commit=provenance.commit,
+        source_commit=provenance.git_head,
         dirty=provenance.dirty,
         config_hash=provenance.config_hash,
         freeze_tick=frozen_tick,
@@ -172,7 +172,7 @@ def report_provenance(frozen: CognitiveState, limits: Limits, seed: int) -> tupl
         dirty = False if frozen.dirty_at_start is None else bool(frozen.dirty_at_start)
         return frozen.run_commit, dirty, frozen.run_config_hash
     provenance = collect_provenance(limits, seed)
-    return provenance.commit, provenance.dirty, provenance.config_hash
+    return provenance.git_head, provenance.dirty, provenance.config_hash
 
 
 def limits_for_frozen(frozen: CognitiveState, fallback: Limits | None = None) -> Limits:

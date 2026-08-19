@@ -1,4 +1,8 @@
-"""Experimental provenance. Storage-side so cognition stays process-free."""
+"""Experimental provenance. Storage-side so cognition stays process-free.
+
+Git HEAD is archival metadata. Scientific identity is
+(source_hash, config_hash, seed). Working-tree dirtiness is diagnostic only.
+"""
 
 from __future__ import annotations
 
@@ -25,21 +29,34 @@ from core.limits import (
     Limits,
 )
 
+SOURCE_ROOT_FILES = ("main.py",)
+SOURCE_DIRS = ("cognition", "core", "storage")
+V3_PRIOR_PATH = Path("experiments") / "experiment-v3" / "proposal_prior.json"
+
 
 @dataclass(frozen=True)
 class Provenance:
     protocol: str
-    commit: str
+    git_head: str
+    source_hash: str
     dirty: bool
+    dirty_paths: tuple[str, ...]
     seed: int
     config: dict
     config_hash: str
 
+    @property
+    def commit(self) -> str:
+        return self.git_head
+
     def to_obj(self) -> dict:
         return {
             "protocol": self.protocol,
-            "commit": self.commit,
+            "git_head": self.git_head,
+            "commit": self.git_head,
+            "source_hash": self.source_hash,
             "dirty": self.dirty,
+            "dirty_paths": list(self.dirty_paths),
             "seed": self.seed,
             "config": self.config,
             "config_hash": self.config_hash,
@@ -83,11 +100,6 @@ def porcelain_paths(line: str) -> list[str]:
 
 
 def is_generated_run_artifact(path: str) -> bool:
-    """Tracked experiment outputs that official runs are allowed to create.
-
-    experiments/*/runs/*/run.json
-    experiments/*/runs/*/checkpoints/**
-    """
     parts = path.replace("\\", "/").split("/")
     if len(parts) < 5 or parts[0] != "experiments" or parts[2] != "runs":
         return False
@@ -96,31 +108,64 @@ def is_generated_run_artifact(path: str) -> bool:
     return len(parts) >= 5 and parts[4] == "checkpoints"
 
 
-def dirty_from_porcelain(text: str) -> bool:
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        for path in porcelain_paths(line):
-            if path and not is_generated_run_artifact(path):
-                return True
-    return False
-
-
-def is_dirty() -> bool:
+def git_dirty_paths(root: Path | None = None) -> tuple[str, ...]:
     try:
         out = subprocess.run(
             ["git", "status", "--porcelain"],
-            cwd=repo_root(),
+            cwd=root or repo_root(),
             check=False,
             capture_output=True,
             text=True,
             timeout=5,
         )
         if out.returncode != 0:
-            return True
-        return dirty_from_porcelain(out.stdout)
+            return ("<git-status-failed>",)
+        paths: list[str] = []
+        seen: set[str] = set()
+        for line in out.stdout.splitlines():
+            for path in porcelain_paths(line):
+                if path and path not in seen:
+                    seen.add(path)
+                    paths.append(path)
+        return tuple(paths)
     except (OSError, subprocess.SubprocessError):
-        return True
+        return ("<git-unavailable>",)
+
+
+def is_dirty() -> bool:
+    return bool(git_dirty_paths())
+
+
+def source_files(root: Path | None = None) -> list[Path]:
+    root = root if root is not None else repo_root()
+    files: list[Path] = [root / name for name in SOURCE_ROOT_FILES]
+    for dirname in SOURCE_DIRS:
+        base = root / dirname
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*.py"):
+            if "__pycache__" in path.parts:
+                continue
+            files.append(path)
+    prior = root / V3_PRIOR_PATH
+    if prior.is_file():
+        files.append(prior)
+    return sorted(
+        (p for p in files if p.is_file()),
+        key=lambda p: p.relative_to(root).as_posix(),
+    )
+
+
+def source_tree_hash(root: Path | None = None) -> str:
+    root = root if root is not None else repo_root()
+    digest = hashlib.sha256()
+    for path in source_files(root):
+        rel = path.relative_to(root).as_posix()
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def limits_from_config(config: dict | None) -> Limits | None:
@@ -162,10 +207,13 @@ def config_hash(config: dict) -> str:
 
 def collect_provenance(limits: Limits, seed: int = 0) -> Provenance:
     cfg = canonical_config(limits, seed)
+    dirty_paths = git_dirty_paths()
     return Provenance(
         protocol=PROTOCOL_VERSION,
-        commit=full_sha(),
-        dirty=is_dirty(),
+        git_head=full_sha(),
+        source_hash=source_tree_hash(),
+        dirty=bool(dirty_paths),
+        dirty_paths=dirty_paths,
         seed=int(seed),
         config=cfg,
         config_hash=config_hash(cfg),
@@ -173,11 +221,6 @@ def collect_provenance(limits: Limits, seed: int = 0) -> Provenance:
 
 
 def refuse_if_official(official: bool, provenance: Provenance) -> str | None:
-    if official and provenance.dirty:
-        return (
-            "official run refused: working tree is dirty. "
-            "commit or stash changes, or omit --official"
-        )
-    if official and len(provenance.commit) < 40:
-        return "official run refused: could not read a full 40-character commit SHA"
+    """Official no longer refuses a dirty tree. Kept for call-site compatibility."""
+    del official, provenance
     return None

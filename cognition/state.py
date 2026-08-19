@@ -417,6 +417,8 @@ class CognitiveState:
     run_config: dict = field(default_factory=dict)
     run_id: str = ""
     dirty_at_start: bool | None = None
+    run_source_hash: str = ""
+    run_dirty_paths: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.history:

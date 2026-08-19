@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -36,18 +37,27 @@ from cognition.protocol import (
     PROTOCOL_VERSION,
     official_training_complete,
 )
-from storage.provenance import collect_provenance, refuse_if_official
+from storage.provenance import collect_provenance
 from cognition.state import CognitiveState
 from core.limits import DEFAULT_LIMITS, OFFICIAL_TRAINING_LIMITS, Limits
 from dataclasses import replace
 from storage.checkpoint import CheckpointStore
 from storage.events import EventLog
+from storage.run_lock import RunLock, RunLockError
+from storage.runtime import set_cpu_affinity
 from storage.runs import (
+    append_session_event,
     arm_name,
     checkpoint_dir,
+    format_pair_validation,
     freeze_run_identity,
     infer_exact_only,
     live_dir,
+    session_end_record,
+    session_start_record,
+    sessions_path,
+    sibling_run_id,
+    validate_pair,
     run_json_path,
     update_run_end,
     write_run_json,
@@ -85,7 +95,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="size-15 holdout confirmation; with --run-id writes confirm files into the run checkpoint",
     )
-    p.add_argument("--official", action="store_true", help="refuse to run if the working tree is dirty")
+    p.add_argument(
+        "--official",
+        action="store_true",
+        help="freeze source/config identity and enforce it on resume",
+    )
+    p.add_argument(
+        "--cpu-core",
+        type=int,
+        default=None,
+        help="pin this process to one logical CPU",
+    )
+    p.add_argument(
+        "--validate-pair",
+        nargs=2,
+        metavar=("RUN_A", "RUN_B"),
+        default=None,
+        help="check that two runs share source_hash and seed",
+    )
     p.add_argument(
         "--exact-only",
         action="store_true",
@@ -138,22 +165,29 @@ def ablate_control_count(explicit: int | None) -> int:
 
 
 def _resume_guard(state, limits: Limits, *, official: bool) -> tuple[bool, str]:
-    """Refuse official resume, or warn, when source/config drifted."""
-    if state.tick <= 0 or not state.run_commit:
+    """Refuse official resume, or warn, when executable source or config drifted."""
+    if state.tick <= 0:
         return False, ""
-    prov = collect_provenance(limits, state.seed)
-    commit_mismatch = bool(state.run_commit) and state.run_commit != prov.commit
-    config_mismatch = bool(state.run_config_hash) and state.run_config_hash != prov.config_hash
-    if not commit_mismatch and not config_mismatch:
+    current = collect_provenance(limits, state.seed)
+    if state.run_source_hash:
+        source_mismatch = state.run_source_hash != current.source_hash
+    else:
+        source_mismatch = bool(state.run_commit) and state.run_commit != current.git_head
+    config_mismatch = (
+        bool(state.run_config_hash) and state.run_config_hash != current.config_hash
+    )
+    if not source_mismatch and not config_mismatch:
         return False, ""
     msg = (
-        "resume provenance mismatch: "
-        f"stored_commit={state.run_commit} now={prov.commit} "
-        f"stored_config={state.run_config_hash} now={prov.config_hash}"
+        "resume identity mismatch: "
+        f"stored_source={state.run_source_hash} "
+        f"current_source={current.source_hash} "
+        f"stored_config={state.run_config_hash} "
+        f"current_config={current.config_hash}"
     )
     if official:
         return True, "official resume refused: " + msg
-    return False, "WARNING: " + msg + " — treating this as a development resume"
+    return False, "WARNING: " + msg
 
 
 def make_limits(
@@ -204,16 +238,16 @@ def print_status(state: CognitiveState) -> None:
             if state.search.g0.max_size == OFFICIAL_G0_MAX_SIZE
             else make_limits()
         )
-        if state.run_commit:
+        if state.run_commit or state.run_source_hash:
             print(
-                f"run_commit: {state.run_commit} dirty_at_start={state.dirty_at_start} "
-                f"run_config={state.run_config_hash}"
+                f"git_head: {state.run_commit} source_hash={state.run_source_hash} "
+                f"dirty_at_start={state.dirty_at_start} run_config={state.run_config_hash}"
             )
         else:
             prov = collect_provenance(limits, state.seed)
             print(
-                f"commit: {prov.commit} dirty_now={str(prov.dirty).lower()} "
-                f"config={prov.config_hash}"
+                f"git_head: {prov.git_head} source_hash={prov.source_hash} "
+                f"dirty_now={str(prov.dirty).lower()} config={prov.config_hash}"
             )
     except Exception:
         pass
@@ -519,6 +553,7 @@ def run_session(
     train_only: bool = False,
     run_id: str = "",
     n_controls: int = HOLDOUT_CONTROL_REPLICATES,
+    cpu_affinity: tuple[int, ...] = (),
 ) -> CognitiveState:
     if reset and state_dir.exists():
         shutil.rmtree(state_dir)
@@ -550,6 +585,16 @@ def run_session(
             state=state,
             limits=limits,
             seed=seed,
+            cpu_affinity=cpu_affinity,
+        )
+        append_session_event(
+            sessions_path(run_id),
+            session_start_record(
+                pid=os.getpid(),
+                cpu_affinity=cpu_affinity,
+                source_hash=state.run_source_hash,
+                start_tick=state.tick,
+            ),
         )
     if state.tick == 0 and limits.use_v3_prior and state.proposal_model.n_trials == 0:
         from cognition.prior import apply_v3_prior
@@ -653,6 +698,16 @@ def run_session(
                 state.tick,
                 complete=bool(reached_horizon),
             )
+            if interrupted:
+                reason = "interrupt"
+            elif reached_horizon:
+                reason = "complete"
+            else:
+                reason = "session_exit"
+            append_session_event(
+                sessions_path(run_id),
+                session_end_record(pid=os.getpid(), end_tick=state.tick, reason=reason),
+            )
         if report:
             print()
             print_status(state)
@@ -745,6 +800,17 @@ def main(argv: list[str] | None = None) -> int:
     except (AttributeError, OSError):
         pass
     args = parse_args(argv)
+    try:
+        affinity = set_cpu_affinity(args.cpu_core)
+    except ValueError as exc:
+        print(exc)
+        return 2
+    if args.cpu_core is not None:
+        print(f"cpu affinity: logical CPU {args.cpu_core}")
+    if args.validate_pair:
+        result = validate_pair(args.validate_pair[0], args.validate_pair[1])
+        print(format_pair_validation(result))
+        return 0 if result.compatible else 2
     if args.import_run:
         if not args.run_id:
             print("--import-run requires --run-id")
@@ -759,11 +825,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"imported {args.import_run} -> {dest}")
         return 0
     state_dir: Path = resolve_live_dir(args)
-    if args.official:
-        reason = refuse_if_official(True, collect_provenance(make_limits(official=True), args.seed))
-        if reason:
-            print(reason)
-            return 2
+    if args.reset and not (
+        args.ablate or args.snapshot or args.eval or args.confirm or args.status
+    ):
+        if args.run_id:
+            from storage.runs import run_root as _run_root
+
+            doomed = _run_root(args.run_id)
+            if doomed.exists():
+                shutil.rmtree(doomed)
+        elif state_dir.exists():
+            shutil.rmtree(state_dir)
+        args.reset = False
+    if args.confirm and args.run_id:
+        other = sibling_run_id(args.run_id)
+        if other is not None:
+            pair = validate_pair(args.run_id, other)
+            if pair.errors or pair.warnings or pair.compatible:
+                if Path(run_json_path(other)).exists():
+                    print(format_pair_validation(pair))
+                    print()
+                    if args.official and not pair.compatible:
+                        return 2
     if args.ablate:
         store, frozen = load_or_init(state_dir, args.seed)
         try:
@@ -818,6 +901,12 @@ def main(argv: list[str] | None = None) -> int:
         print(format_eval(ev))
         return 0
     if args.confirm:
+        lock = RunLock(state_dir / "run.lock")
+        try:
+            lock.__enter__()
+        except RunLockError as exc:
+            print(exc)
+            return 2
         store, state = load_or_init(state_dir, args.seed)
         try:
             if args.official and not official_training_complete(state):
@@ -851,6 +940,7 @@ def main(argv: list[str] | None = None) -> int:
                 _write_confirm_files(dest, report)
         finally:
             store.close()
+            lock.__exit__(None, None, None)
         print(format_confirm(report))
         if args.run_id and dest is not None:
             print(f"confirm: {dest}")
@@ -871,22 +961,28 @@ def main(argv: list[str] | None = None) -> int:
         store.close()
         print_status(loaded)
         return 0
-    run_session(
-        state_dir=state_dir,
-        ticks=args.ticks,
-        verbose=args.verbose,
-        reset=args.reset,
-        seed=args.seed,
-        report=True,
-        mode=args.mode,
-        official=args.official,
-        snapshot_root=args.snapshot_root,
-        exact_only=args.exact_only,
-        v3_prior=args.v3_prior,
-        train_only=args.train_only,
-        run_id=args.run_id,
-        n_controls=confirm_control_count(args.controls),
-    )
+    try:
+        with RunLock(state_dir / "run.lock"):
+            run_session(
+                state_dir=state_dir,
+                ticks=args.ticks,
+                verbose=args.verbose,
+                reset=args.reset,
+                seed=args.seed,
+                report=True,
+                mode=args.mode,
+                official=args.official,
+                snapshot_root=args.snapshot_root,
+                exact_only=args.exact_only,
+                v3_prior=args.v3_prior,
+                train_only=args.train_only,
+                run_id=args.run_id,
+                n_controls=confirm_control_count(args.controls),
+                cpu_affinity=affinity,
+            )
+    except RunLockError as exc:
+        print(exc)
+        return 2
     return 0
 
 

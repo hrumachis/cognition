@@ -58,6 +58,8 @@ class CheckpointStore:
             "run_config": state.run_config,
             "run_id": state.run_id,
             "dirty_at_start": state.dirty_at_start,
+            "run_source_hash": state.run_source_hash,
+            "run_dirty_paths": list(state.run_dirty_paths),
         }
         _atomic_write_json(self.path, payload)
         _atomic_write_json(self.archive_path, state.archive.to_obj())
@@ -89,6 +91,10 @@ class CheckpointStore:
         state.run_commit = str(payload.get("run_commit", "") or "")
         state.run_config_hash = str(payload.get("run_config_hash", "") or "")
         state.run_id = str(payload.get("run_id", "") or "")
+        state.run_source_hash = str(payload.get("run_source_hash", "") or "")
+        raw_paths = payload.get("run_dirty_paths") or []
+        if isinstance(raw_paths, list):
+            state.run_dirty_paths = [str(p) for p in raw_paths]
         raw_cfg = payload.get("run_config")
         if isinstance(raw_cfg, dict):
             state.run_config = dict(raw_cfg)

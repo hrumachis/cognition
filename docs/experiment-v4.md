@@ -47,12 +47,15 @@ Do not loosen `τ`, shrink `MIN_OCCURRENCES`, inflate the probation window, hard
 ## How to run
 
 ```bash
-python main.py --run-id official-P --official --reset --train-only
-python main.py --run-id official-E --official --reset --train-only --exact-only
-python main.py --run-id official-P --official --confirm --controls 20
-python main.py --run-id official-E --official --confirm --controls 20
+python -u main.py --run-id official-P --official --reset --train-only --cpu-core 2
+python -u main.py --run-id official-E --official --reset --train-only --exact-only --cpu-core 3
+python main.py --validate-pair official-P official-E
+python -u main.py --run-id official-P --official --confirm --controls 20 --cpu-core 2
+python -u main.py --run-id official-E --official --confirm --controls 20 --cpu-core 3
 ```
+
+P and E can run at the same time. `--official` freezes `source_hash` + `config_hash` and enforces them on resume. A dirty working tree does not block execution. `--cpu-core` pins the process to one logical CPU and is not part of scientific identity.
 
 Train both arms before either confirmation. `--confirm` with `--run-id` writes `confirm.txt`, `summary/confirm_detail.csv`, and `summary/leave_one_out.csv` into the completion checkpoint. Official confirmation uses 20 controls unless `--controls` is set.
 
-Each `--run-id` lives under `experiments/experiment-v4/runs/<id>/`: `run.json` (frozen at start), ignored `live/` runtime, and committed `checkpoints/tick-N/summary/*.csv`. Generated `run.json` and `checkpoints/**` do not count as source dirtiness for `--official`. `--state-dir` remains for tests and one-off work.
+Each `--run-id` lives under `experiments/experiment-v4/runs/<id>/`: `run.json` (frozen at start), ignored `live/` runtime, and committed `checkpoints/tick-N/summary/*.csv`. `--state-dir` remains for tests and one-off work.
